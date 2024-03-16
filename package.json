@@ -1,13 +1,11 @@
 {
   "name": "coda-parser",
   "version": "0.0.2",
-  "description": "",
-  "main": "./dist/index.mjs",
-  "types": "./dist/index.d.mts",
-  "module": "./dist/index.mjs",
+  "description": "Parse .cod files",
   "exports": {
     ".": {
       "types": "./dist/index.d.mts",
+      "require": "./dist/index.mjs",
       "import": "./dist/index.mjs"
     }
   },
