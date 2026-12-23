@@ -201,21 +201,18 @@ export function parse(coda: string) {
     for (let i = 0; i < result.free_communications.length; i++) {
       let communication = result.free_communications[i]
 
-      while (communication.link_code === '1') {
+      // The link code is also set when a different free communication is following, only the ones with
+      // the same sequence number belong together.
+      while (
+        communication.link_code === '1' &&
+        result.free_communications[i + 1]?.sequence === communication.sequence
+      ) {
         i += 1
+        drop.push(result.free_communications[i])
 
-        if (result.free_communications[i]) {
-          drop.push(result.free_communications[i])
-
-          Object.assign(communication, result.free_communications[i], {
-            text: communication.text + result.free_communications[i].text,
-          })
-        }
-
-        // File might be corrupt, expected a next free communication record but none was found
-        else {
-          break
-        }
+        Object.assign(communication, result.free_communications[i], {
+          text: communication.text + result.free_communications[i].text,
+        })
       }
 
       // All other free communication records (if any) are merged with the current one, time to
@@ -841,7 +838,7 @@ function parseFreeCommunication(line: string) {
     detail_sequence: line.slice(6, 10),
 
     // Text of the free communication
-    text: line.slice(32, 112).trim(),
+    text: line.slice(32, 112),
 
     // Link code with the next data record:
     //

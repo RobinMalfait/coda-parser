@@ -214,6 +214,33 @@ it('should parse message 4 (#2)', () => {
   `)
 })
 
+it('should keep the whitespace between the records of a single free communication', () => {
+  expect(
+    parse(
+      [
+        `4 00010000${' '.repeat(22)}${'THE FIRST LINE'.padEnd(80)}${' '.repeat(15)}1`,
+        `4 00010001${' '.repeat(22)}${'THE SECOND LINE'.padEnd(80)}${' '.repeat(15)}0`,
+      ].join('\n')
+    ).free_communications
+  ).toMatchObject([{ sequence: '0001', text: 'THE FIRST LINE THE SECOND LINE' }])
+})
+
+it('should not merge different free communications', () => {
+  // The link code only says that another record 4 is following. The sequence number tells whether it
+  // belongs to the same free communication.
+  expect(
+    parse(
+      [
+        `4 00010000${' '.repeat(22)}${'THE FIRST MESSAGE'.padEnd(80)}${' '.repeat(15)}1`,
+        `4 00020000${' '.repeat(22)}${'THE SECOND MESSAGE'.padEnd(80)}${' '.repeat(15)}0`,
+      ].join('\n')
+    ).free_communications
+  ).toMatchObject([
+    { sequence: '0001', text: 'THE FIRST MESSAGE' },
+    { sequence: '0002', text: 'THE SECOND MESSAGE' },
+  ])
+})
+
 it('should parse the new balance', () => {
   expect(
     parse(
