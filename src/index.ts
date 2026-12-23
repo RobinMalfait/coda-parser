@@ -1407,7 +1407,7 @@ function parseTransactionCode(input: string) {
         '000': 'Net amount',
         '001': 'Interest received',
         '002': 'Interest paid',
-        '003': 'Credit commision',
+        '003': 'Credit commission',
         '004': 'Postage',
         '005': 'Renting of letterbox',
         '006': 'Various fees/commissions',
@@ -1472,7 +1472,7 @@ function parseTransactionCode(input: string) {
         '100': 'Gross amount',
         '200': 'Overall documentary credit charges',
         '201': 'Advice notice commission',
-        '202': ['Advising commission', 'Additional advising commission'],
+        '202': ['Advising commission', 'Additional advising commission'].join('\n'),
         '203': [
           'Confirmation fee',
           'Additional confirmation fee',
@@ -1493,7 +1493,7 @@ function parseTransactionCode(input: string) {
         '208': 'Commitment fee deferred payment',
         '209': 'Transfer commission',
         '210': 'Commitment fee',
-        '211': ['Credit arrangement fee', 'Additional credit arrangement fee'],
+        '211': ['Credit arrangement fee', 'Additional credit arrangement fee'].join('\n'),
         '212': 'Warehousing fee',
         '213': 'Financing fee',
         '214': 'Issue commission (delivery order)',
@@ -1695,7 +1695,7 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             number: Number(stream.take(8 + 4).trim()) / 10_000,
 
             // Currency of issue (ISO currency code)
-            currency: Number(stream.take(3).trim()),
+            currency: stream.take(3).trim(),
 
             // Number of security per transaction unit
             //
@@ -1798,7 +1798,9 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             // Type of amount (1 = dividend; 2 = interest)
             type: match(stream.take(1).trim(), {
               '1': 'dividend',
-              '0': 'interest',
+              '2': 'interest',
+
+              [__]: '<Unknown>',
             }),
 
             // Foreign tax rate (in the currency of payment)
@@ -1857,7 +1859,8 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             type: structuredType,
             type_description:
               'Payment with a structured format communication applying the ISO standard 11649: Structured creditor reference to remittance information',
-            value: stream.take(21).trim(),
+            // RF + 2 check digits + max. 21 characters
+            value: stream.take(2 + 2 + 21).trim(),
           }
 
         // Credit transfer or cash payment with structured format communication
@@ -2063,6 +2066,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // 2 = Maestro
             // 3 = Private
             // 5 = TINA
+            // 9 = Other
             card_scheme: Number(stream.take(1).trim()),
             get card_scheme_description() {
               return match(this.card_scheme, {
@@ -2070,6 +2074,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
                 2: 'Maestro',
                 3: 'Private',
                 5: 'TINA',
+                9: 'Other',
 
                 [__]: '<Unknown>',
               })
@@ -2172,7 +2177,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             },
 
             // Unit price
-            unit_price: Number(stream.take(2 + 3).trim()) / 100,
+            unit_price: Number(stream.take(2 + 3).trim()) / 1_000,
           }
 
         // POS credit - individual transaction
@@ -2286,6 +2291,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
                 )
                 .trim()
             ),
+
+            // Validation date (DDMMYY)
+            validation_date: parseDate(stream.take(6).trim()),
 
             // Sequence number of validation
             sequence_number_validation: Number(stream.take(6).trim()),
