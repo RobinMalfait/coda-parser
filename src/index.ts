@@ -1731,7 +1731,7 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             country_stock_exchange_market: stream.take(30).trim(),
 
             // Date of purchase/sale (DDMMMYYYY)
-            purchase_sale_date: parseDate(stream.take(8).trim()),
+            purchase_sale_date: parseOptionalDate(stream.take(8).trim()),
 
             // Nature of the transaction (e.g.: capital redemption)
             nature: stream.take(24).trim(),
@@ -1813,7 +1813,7 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             coupon_number: stream.take(6).trim(),
 
             // Date (DDMMYY)
-            date: parseDate(stream.take(6).trim()),
+            date: parseOptionalDate(stream.take(6).trim()),
 
             // Exchange rate
             exchange_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
@@ -1959,8 +1959,8 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
 
             // Period from ... to ... (DDMMYYDDMMYY)
             period: {
-              from: parseDate(stream.take(6).trim()),
-              to: parseDate(stream.take(6).trim()),
+              from: parseOptionalDate(stream.take(6).trim()),
+              to: parseOptionalDate(stream.take(6).trim()),
             },
           }
 
@@ -2000,7 +2000,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
               sequence_number: stream.take(6).trim(),
 
               // Date of first transaction (DDMMYY)
-              date: parseDate(stream.take(6).trim()),
+              date: parseOptionalDate(stream.take(6).trim()),
             },
 
             last_transaction: {
@@ -2008,7 +2008,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
               sequence_number: stream.take(6).trim(),
 
               // Date of last transaction (DDMMYY)
-              date: parseDate(stream.take(6).trim()),
+              date: parseOptionalDate(stream.take(6).trim()),
             },
 
             // Transaction type
@@ -2086,7 +2086,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // Sequence number of transaction
             sequence_number: Number(stream.take(6).trim()),
 
-            date: parseDate(
+            date: parseOptionalDate(
               stream
                 .take(
                   6 + // Date of transaction (DDMMYY)
@@ -2215,7 +2215,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // Sequence number of transaction
             sequence_number: Number(stream.take(6).trim()),
 
-            date: parseDate(
+            date: parseOptionalDate(
               stream
                 .take(
                   6 + // Date of transaction (DDMMYY)
@@ -2283,7 +2283,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // Sequence number of transaction
             sequence_number: Number(stream.take(6).trim()),
 
-            payment_day: parseDate(
+            payment_day: parseOptionalDate(
               stream
                 .take(
                   6 + // Payment day (DDMMYY)
@@ -2293,7 +2293,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             ),
 
             // Validation date (DDMMYY)
-            validation_date: parseDate(stream.take(6).trim()),
+            validation_date: parseOptionalDate(stream.take(6).trim()),
 
             // Sequence number of validation
             sequence_number_validation: Number(stream.take(6).trim()),
@@ -2330,13 +2330,13 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             amount: Number(stream.take(12 + 3).trim()) / 1_000,
 
             // Maturity date of the bill (DDMMYY)
-            maturity_date: parseDate(stream.take(6).trim()),
+            maturity_date: parseOptionalDate(stream.take(6).trim()),
 
             // Conventional Maturity date (Conventional maturity for periodic discounts)
-            conventional_maturity_date: parseDate(stream.take(6).trim()),
+            conventional_maturity_date: parseOptionalDate(stream.take(6).trim()),
 
             // Date of issue of the bill (DDMMYY)
-            issue_date: parseDate(stream.take(6).trim()),
+            issue_date: parseOptionalDate(stream.take(6).trim()),
 
             // Company number (0 + company number)
             company_number: stream.take(1 + 10).trim(),
@@ -2376,7 +2376,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             number: stream.take(13).trim(),
 
             // Maturity date of the bill (DDMMYY)
-            maturity_date: parseDate(stream.take(6).trim()),
+            maturity_date: parseOptionalDate(stream.take(6).trim()),
           }
 
         // Fees and commissions
@@ -2386,10 +2386,10 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             type_description: 'Fees and commissions',
 
             // Starting date (DDMMYY)
-            starting_date: parseDate(stream.take(6).trim()),
+            starting_date: parseOptionalDate(stream.take(6).trim()),
 
             // Maturity date (DDMMYY) if guarantee without fixed term: 999999
-            maturity_date: parseDate(stream.take(6).trim()),
+            maturity_date: parseOptionalDate(stream.take(6).trim()),
 
             // Basic amount
             basic_amount: Number(stream.take(12 + 3).trim()) / 1_000,
@@ -2448,7 +2448,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             identification_number: stream.take(15).trim(),
 
             // Date
-            date: parseDate(stream.take(6).trim()),
+            date: parseOptionalDate(stream.take(6).trim()),
           }
 
         // Credit
@@ -2476,10 +2476,10 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             currency: stream.take(3).trim(),
 
             // Starting date (DDMMYY)
-            start_date: parseDate(stream.take(6).trim()),
+            start_date: parseOptionalDate(stream.take(6).trim()),
 
             // End date (DDMMYY)
-            end_date: parseDate(stream.take(6).trim()),
+            end_date: parseOptionalDate(stream.take(6).trim()),
 
             // Nominal interest rate or rate of charge
             nominal_interest_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
@@ -2504,10 +2504,10 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             equivalent_currency_account: Number(stream.take(12 + 3).trim()) / 1_000,
 
             // Starting date (DDMMYY)
-            start_date: parseDate(stream.take(6).trim()),
+            start_date: parseOptionalDate(stream.take(6).trim()),
 
             // End date (DDMMYY)
-            end_date: parseDate(stream.take(6).trim()),
+            end_date: parseOptionalDate(stream.take(6).trim()),
 
             // Interest rate
             interest_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
@@ -2529,7 +2529,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             type_description: 'European direct debit (SEPA)',
 
             // Settlement date (DDMMYY)
-            settlement_date: parseDate(stream.take(6).trim()),
+            settlement_date: parseOptionalDate(stream.take(6).trim()),
 
             // Type direct debit
             //
@@ -2631,6 +2631,12 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
   }
 }
 
+// Date zones in structured communications can be unused, in which case they are blank or contain
+// zeros. A guarantee without fixed term uses `999999` as its maturity date.
+function parseOptionalDate(input: string) {
+  return /^(0*|9*)$/.test(input) ? null : parseDate(input)
+}
+
 // Date formats:
 function parseDate(input: string) {
   let stream = new StringStream(input)
@@ -2662,7 +2668,10 @@ function parseDate(input: string) {
       let hour = stream.take(2)
       let minute = stream.take(2)
 
-      return new Date(`${year}-${month}-${day} ${hour}:${minute}:00`)
+      // Explicitly in UTC, because the date-only formats above are parsed as UTC as well
+      return new Date(
+        `${(new Date().getFullYear() / 100) | 0}${year}-${month}-${day}T${hour}:${minute}:00Z`
+      )
     }
 
     default:

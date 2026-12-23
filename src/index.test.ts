@@ -386,6 +386,7 @@ it('should parse an ATM/POS debit (113)', () => {
   expect(communication).toMatchObject({
     card_scheme: 9,
     card_scheme_description: 'Other',
+    date: new Date('2025-12-24T10:30:00Z'),
     original_amount: 50,
     volume: 31.25,
     product_code_description: 'Diesel',
@@ -413,12 +414,54 @@ it('should parse a terminal cash deposit (115)', () => {
   )
 
   expect(communication).toMatchObject({
+    payment_day: new Date('2025-12-24T10:30:00Z'),
     validation_date: new Date('2025-12-26'),
     sequence_number_validation: 789,
     original_amount_customer: 50,
     conformity_code: 'C',
     identification_terminal: { name: 'BRANCH', locality: 'GENT' },
     message: 'MESSAGE',
+  })
+})
+
+// "Some zones in the structured format part may remain unused (blank for alphanumeric zones or zeros
+// for numeric zones)"
+it.each([
+  ['blank', ' '.repeat(6)],
+  ['zeros', '000000'],
+])('should parse unused dates (%s) in structured communications as `null`', (_, date) => {
+  let communication = parseStructuredMovement(
+    [
+      '124',
+      '4557520000001234'.padEnd(20), // Masked PAN
+      '2', // Visa
+      'INVOICE'.padEnd(12),
+      'CLIENT'.padEnd(15),
+      date,
+    ].join('')
+  )
+
+  expect(communication).toMatchObject({ identification_number: 'CLIENT', date: null })
+})
+
+it('should parse the maturity date of a guarantee without fixed term (123) as `null`', () => {
+  let communication = parseStructuredMovement(
+    [
+      '123',
+      '241225', // Starting date
+      '999999', // Maturity date
+      '000000100000000', // Basic amount: 100 000
+      '000150000000', // Percentage: 1.5
+      '0090', // Term in days
+      '1', // Minimum applicable
+      'GUARANTEE'.padEnd(13),
+    ].join('')
+  )
+
+  expect(communication).toMatchObject({
+    starting_date: new Date('2025-12-24'),
+    maturity_date: null,
+    guarantee_number: 'GUARANTEE',
   })
 })
 
