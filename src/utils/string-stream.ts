@@ -1,8 +1,10 @@
 export class StringStream {
-  constructor(
-    private str: string,
-    private pos = 0
-  ) {}
+  private pos = 0
+  private str: string
+
+  constructor(str: string) {
+    this.str = str
+  }
 
   skip(n: number) {
     this.pos += n

@@ -2408,10 +2408,10 @@ function parseDate(input: string) {
   }
 }
 
-enum Sign {
-  Credit = '0',
-  Debit = '1',
-}
+const Sign = {
+  Credit: '0',
+  Debit: '1',
+} as const
 
 let Duplicate = 'D'
 let UnknownDate = '000000'

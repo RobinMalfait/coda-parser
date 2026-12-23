@@ -16,6 +16,7 @@
   "scripts": {
     "test": "vitest run",
     "tdd": "vitest watch",
+    "bench": "node src/index.bench.ts",
     "format": "prettier . --write",
     "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --format esm --minify && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"
@@ -35,6 +36,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "fast-check": "^5.0.1",
+    "mitata": "^1.0.34",
     "prettier": "^3.10.3",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
