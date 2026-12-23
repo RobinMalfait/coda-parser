@@ -269,7 +269,7 @@ function parseOldBalance(line: string) {
       // Old balance
       //
       // (12 pos. + 3 decimals)
-      /** In thousandths, e.g.: `17752120` is 17752.120 */
+      /** Whole number in thousandths, e.g.: `17752120` is 17752.120 */
       balance: parseSignedAmount(line.slice(43, 58), line[42]),
 
       // Old balance date (DDMMYY)
@@ -383,7 +383,7 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
     // 0 = credit
     // 1 = debit
 
-    /** In thousandths, e.g.: `-9680` is -9.680. Negative amounts are debits. */
+    /** Whole number in thousandths, e.g.: `-9680` is -9.680. Negative amounts are debits. */
     amount: parseSignedAmount(line.slice(32, 47), line[31]),
 
     // Value date or 000000 if not known (DDMMYY)
@@ -528,7 +528,7 @@ function parseNewBalance(line: string) {
     // New balance
     //
     // (12 pos. + 3 decimals)
-    /** In thousandths, e.g.: `17752120` is 17752.120 */
+    /** Whole number in thousandths, e.g.: `17752120` is 17752.120 */
     balance: parseSignedAmount(line.slice(42, 57), line[41]),
 
     // New balance date (DDMMYY)
@@ -562,14 +562,14 @@ function parseTrailer(line: string) {
     //
     // Sum of the amounts in type 2 records with detail number 0000
     // 12 pos. + 3 decimals
-    /** In thousandths, e.g.: `17752120` is 17752.120 */
+    /** Whole number in thousandths, e.g.: `17752120` is 17752.120 */
     debit_amount: Number(line.slice(22, 37)),
 
     // Credit movement:
     //
     // Sum of the amounts in type 2 records with detail number 0000
     // 12 pos. + 3 decimals
-    /** In thousandths, e.g.: `17752120` is 17752.120 */
+    /** Whole number in thousandths, e.g.: `17752120` is 17752.120 */
     credit_amount: Number(line.slice(37, 52)),
 
     // Multiple file code:
@@ -682,7 +682,11 @@ function parseCommunicationDetail(line: string, type: string) {
             // Currency (ISO code)
             currency: stream.text(3),
 
-            // Amount (12 + 3)
+            /**
+             * Amount of the detail
+             *
+             * Whole number in thousandths, e.g.: `-9680` is -9.680. Negative amounts are debits.
+             */
             amount: parseSignedAmount(
               stream.take(12 + 3),
               // Sign of the amount
@@ -707,10 +711,18 @@ function parseCommunicationDetail(line: string, type: string) {
             // Number of notes / coins
             number: stream.number(7),
 
-            // Note / coin denomination
+            /**
+             * Note / coin denomination
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             denomination: stream.amount(3),
 
-            // Total amount
+            /**
+             * Total amount
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             total: stream.amount(12),
           }
 
@@ -828,7 +840,11 @@ function parseCommunicationDetail(line: string, type: string) {
             // Nature of the transaction (e.g.: capital redemption)
             nature: stream.text(24),
 
-            // Nominal value
+            /**
+             * Nominal value
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             nominal_value: stream.amount(12),
           }
 
@@ -876,15 +892,21 @@ function parseCommunicationDetail(line: string, type: string) {
             // Currency of issue (ISO currency code)
             currency: stream.text(3),
 
-            // Amount of coupon
-            //
-            // This is the only amount with 6 decimals, therefore it's not in thousandths
+            /**
+             * Amount of coupon
+             *
+             * Decimal number, not in thousandths like the other amounts, because it has 6 decimals
+             */
             coupon_amount: stream.number(8, 6),
 
             // Type of amount (1 = dividend; 2 = interest)
             amount_type: COUPON_TYPES[stream.take(1)] ?? UNKNOWN,
 
-            // Foreign tax rate (in the currency of payment)
+            /**
+             * Foreign tax rate (in the currency of payment)
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             foreign_tax_rate: stream.amount(12),
 
             // Nature of the transaction (e.g.: half-yearly coupon, advance)
@@ -904,9 +926,11 @@ function parseCommunicationDetail(line: string, type: string) {
             // 3 pos AN (ISO currency code)
             currency_payment: stream.text(3),
 
-            // Nominal value
-            //
-            // 15 pos N (12 + 3)
+            /**
+             * Nominal value
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             nominal_value: stream.amount(12),
           }
 
@@ -981,10 +1005,18 @@ function parseCommunicationMovement(line: string, type: string) {
             code: 105 as const,
             code_description: 'Original amount of the transaction',
 
-            // Gross amount in the currency of the account
+            /**
+             * Gross amount in the currency of the account
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             gross_amount_currency_account: stream.amount(12),
 
-            // Gross amount in the original currency
+            /**
+             * Gross amount in the original currency
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             gross_amount_original_currency: stream.amount(12),
 
             // Rate
@@ -999,7 +1031,11 @@ function parseCommunicationMovement(line: string, type: string) {
             // Country code of the principal (ISO country code)
             country_code_principal: stream.text(2),
 
-            // Equivalent in EUR
+            /**
+             * Equivalent in EUR
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             equivalent_eur: stream.amount(12),
           }
 
@@ -1011,10 +1047,18 @@ function parseCommunicationMovement(line: string, type: string) {
             code_description:
               'Method of calculation (VAT, withholding tax on income, commission, etc.)',
 
-            // Equivalent in the currency of the account
+            /**
+             * Equivalent in the currency of the account
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             equivalent_currency_account: stream.amount(12),
 
-            // Amount on which % in calculated
+            /**
+             * Amount on which % in calculated
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             amount: stream.amount(12),
 
             // Percent
@@ -1025,7 +1069,11 @@ function parseCommunicationMovement(line: string, type: string) {
             // 0 = Minimum not applicable
             minimum: stream.text(1) === '1',
 
-            // Equivalent in EUR
+            /**
+             * Equivalent in EUR
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             equivalent_eur: stream.amount(12),
           }
 
@@ -1036,7 +1084,11 @@ function parseCommunicationMovement(line: string, type: string) {
             code: 108 as const,
             code_description: 'Closing',
 
-            // Equivalent in the currency of the account
+            /**
+             * Equivalent in the currency of the account
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             equivalent_currency_account: stream.amount(12),
 
             // Interest rates, calculation basis
@@ -1174,7 +1226,11 @@ function parseCommunicationMovement(line: string, type: string) {
               city: stream.text(10),
             },
 
-            // Original amount
+            /**
+             * Original amount
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             original_amount: stream.amount(12),
 
             // Rate
@@ -1205,7 +1261,11 @@ function parseCommunicationMovement(line: string, type: string) {
               return PRODUCT_CODES[this.product_code] ?? UNKNOWN
             },
 
-            // Unit price
+            /**
+             * Unit price
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             unit_price: stream.amount(2),
           }
 
@@ -1296,7 +1356,11 @@ function parseCommunicationMovement(line: string, type: string) {
             // Sequence number of validation
             sequence_number_validation: stream.number(6),
 
-            // Original amount (given by the customer)
+            /**
+             * Original amount (given by the customer)
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             original_amount_customer: stream.amount(12),
 
             // Conformity code or blank
@@ -1319,7 +1383,11 @@ function parseCommunicationMovement(line: string, type: string) {
             code: 121 as const,
             code_description: 'Commercial bills',
 
-            // Amount of the bill
+            /**
+             * Amount of the bill
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             amount: stream.amount(12),
 
             // Maturity date of the bill (DDMMYY)
@@ -1357,7 +1425,11 @@ function parseCommunicationMovement(line: string, type: string) {
             // Interest rate
             interest_rate: stream.number(4, 8),
 
-            // Basic amount of the calculation
+            /**
+             * Basic amount of the calculation
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             basic_amount: stream.amount(12),
 
             // Minimum rate
@@ -1386,7 +1458,11 @@ function parseCommunicationMovement(line: string, type: string) {
             // Maturity date (DDMMYY) if guarantee without fixed term: 999999
             maturity_date: stream.date(6),
 
-            // Basic amount
+            /**
+             * Basic amount
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             basic_amount: stream.amount(12),
 
             // Percentage
@@ -1452,13 +1528,25 @@ function parseCommunicationMovement(line: string, type: string) {
             // Extension zone of account number of the credit
             extension_zone_account_number: stream.text(15),
 
-            // Old balance of the credit
+            /**
+             * Old balance of the credit
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             old_balance: stream.amount(12),
 
-            // New balance of the credit
+            /**
+             * New balance of the credit
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             new_balance: stream.amount(12),
 
-            // Amount (equivalent in foreign currency)
+            /**
+             * Amount (equivalent in foreign currency)
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             amount: stream.amount(12),
 
             // Currency (ISO currency code)
@@ -1487,10 +1575,18 @@ function parseCommunicationMovement(line: string, type: string) {
             // Deposit number
             deposit_number: stream.text(15),
 
-            // Deposit amount
+            /**
+             * Deposit amount
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             deposit_amount: stream.amount(12),
 
-            // Equivalent in the currency of the account
+            /**
+             * Equivalent in the currency of the account
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             equivalent_currency_account: stream.amount(12),
 
             // Starting date (DDMMYY)
@@ -1502,7 +1598,11 @@ function parseCommunicationMovement(line: string, type: string) {
             // Interest rate
             interest_rate: stream.number(4, 8),
 
-            // Amount of interest
+            /**
+             * Amount of interest
+             *
+             * Whole number in thousandths, e.g.: `17752120` is 17752.120
+             */
             amount_of_interest: stream.amount(12),
 
             // Currency (ISO currency code)
