@@ -1,6 +1,6 @@
-// Specification:
-// - NL: https://febelfin.be/media/pages/publicaties/2021/gecodeerde-berichtgeving-coda/70fab4d01f-1694763197/standard-coda-2.6-nl-1.pdf
-// - EN: https://febelfin.be/media/pages/publicaties/2021/gecodeerde-berichtgeving-coda/ba165bdbb2-1694763197/standard-coda-2.6-en.pdf
+// Specification (2.7):
+// - NL: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/80b1b846f1-1764229574/standard-coda-nl_-2025.pdf
+// - EN: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/5d601609cd-1754302976/standard-coda-2.7-en.pdf
 
 import { match, __ } from './utils/match.ts'
 import { StringStream } from './utils/string-stream.ts'
@@ -1972,7 +1972,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // 1 = Bancontact/Mister Cash
             // 2 = Maestro
             // 3 = Private
+            // 4 = Debit Mastercard
             // 5 = TINA
+            // 6 = Visa debit
             // 9 = Other
             card_scheme: Number(stream.take(1).trim()),
             get card_scheme_description() {
@@ -1980,7 +1982,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
                 1: 'Bancontact/Mister Cash',
                 2: 'Maestro',
                 3: 'Private',
+                4: 'Debit Mastercard',
                 5: 'TINA',
+                6: 'Visa debit',
                 9: 'Other',
 
                 [__]: '<Unknown>',
@@ -2063,7 +2067,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // 1 = Bancontact/Mister Cash
             // 2 = Maestro
             // 3 = Private
+            // 4 = Debit Mastercard
             // 5 = TINA
+            // 6 = Visa debit
             // 9 = Other
             card_scheme: Number(stream.take(1).trim()),
             get card_scheme_description() {
@@ -2071,7 +2077,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
                 1: 'Bancontact/Mister Cash',
                 2: 'Maestro',
                 3: 'Private',
+                4: 'Debit Mastercard',
                 5: 'TINA',
+                6: 'Visa debit',
                 9: 'Other',
 
                 [__]: '<Unknown>',
@@ -2189,7 +2197,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // 1 = Bancontact/Mister Cash
             // 2 = Maestro
             // 3 = Private
+            // 4 = Debit Mastercard
             // 5 = TINA
+            // 6 = Visa debit
             // 9 = Other
             card_scheme: Number(stream.take(1).trim()),
             get card_scheme_description() {
@@ -2197,7 +2207,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
                 1: 'Bancontact/Mister Cash',
                 2: 'Maestro',
                 3: 'Private',
+                4: 'Debit Mastercard',
                 5: 'TINA',
+                6: 'Visa debit',
                 9: 'Other',
 
                 [__]: '<Unknown>',

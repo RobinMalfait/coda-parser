@@ -445,6 +445,24 @@ it('should parse an ATM/POS debit (113)', () => {
   })
 })
 
+// Added in CODA 2.7
+it.each([
+  ['111', '4', 'Debit Mastercard'],
+  ['111', '6', 'Visa debit'],
+  ['113', '4', 'Debit Mastercard'],
+  ['113', '6', 'Visa debit'],
+  ['114', '4', 'Debit Mastercard'],
+  ['114', '6', 'Visa debit'],
+])('should describe the card scheme (%s): %s = %s', (type, scheme, description) => {
+  // Only an ATM/POS debit (113) has a masked PAN in front of the card scheme
+  let pan = type === '113' ? '6703230000002371' : ''
+
+  expect(parseStructuredMovement(`${type}${pan}${scheme}`)).toMatchObject({
+    card_scheme: Number(scheme),
+    card_scheme_description: description,
+  })
+})
+
 it('should parse a terminal cash deposit (115)', () => {
   let communication = parseStructuredMovement(
     [
