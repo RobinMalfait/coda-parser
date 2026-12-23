@@ -5,7 +5,19 @@
 import { match, __ } from './utils/match.ts'
 import { StringStream } from './utils/string-stream.ts'
 
+// A single file can contain multiple statements, each one starts with its own header record
 export function parse(coda: string) {
+  let statements: string[][] = []
+
+  for (let line of coda.trim().split(/\r?\n/)) {
+    if (line[0] === '0' || statements.length === 0) statements.push([])
+    statements[statements.length - 1].push(line)
+  }
+
+  return statements.map((lines) => parseStatement(lines))
+}
+
+function parseStatement(lines: string[]) {
   let result = {
     header: {} as ReturnType<typeof parseHeader>,
     balance: {
@@ -29,7 +41,6 @@ export function parse(coda: string) {
   let state = {
     accountStructureData: null as null | number,
   }
-  let lines = coda.trim().split('\n')
 
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i]

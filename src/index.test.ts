@@ -4,11 +4,45 @@ import { parse } from '.'
 
 import { readFile } from 'fs/promises'
 
+// Complete the given records with a default header, balances and trailer such that they form a valid
+// statement
+function statement(...records: string[]) {
+  let first = (type: string, fallback: string) =>
+    records.find((record) => record[0] === type) ?? fallback
+
+  return [
+    first(
+      '0',
+      `0000024122520105${' '.repeat(18)}${'CODELICIOUS'.padEnd(26)}${'GEBABEBB'.padEnd(11)}09029308273 00000${' '.repeat(39)}2`
+    ),
+    first(
+      '1',
+      `10155001548226815 EUR0BE${' '.repeat(18)}0000000004004100241224${'CODELICIOUS'.padEnd(61)}255`
+    ),
+    ...records.filter((record) => record[0] === '2' || record[0] === '3'),
+    first('8', `8155001548226815 EUR0BE${' '.repeat(18)}0000000004004100241225${' '.repeat(64)}0`),
+    ...records.filter((record) => record[0] === '4'),
+    first('9', `9${' '.repeat(15)}000000${'0'.repeat(30)}${' '.repeat(75)}2`),
+  ].join('\n')
+}
+
+it('should parse every statement in a file', () => {
+  let first = statement(`4 00010000${' '.repeat(22)}${'FIRST STATEMENT'.padEnd(95)}0`)
+  let second = statement(`4 00010000${' '.repeat(22)}${'SECOND STATEMENT'.padEnd(95)}0`)
+
+  expect(parse(`${first}\n${second}`)).toMatchObject([
+    { free_communications: [{ text: 'FIRST STATEMENT' }] },
+    { free_communications: [{ text: 'SECOND STATEMENT' }] },
+  ])
+})
+
 it('should parse the header', () => {
   expect(
     parse(
-      '0000018011520105        0938409934CODELICIOUS               GEBABEBB   09029308273 00001          984309          834080       2'
-    ).header
+      statement(
+        '0000018011520105        0938409934CODELICIOUS               GEBABEBB   09029308273 00001          984309          834080       2'
+      )
+    )[0].header
   ).toMatchInlineSnapshot(`
     {
       "account": {
@@ -33,8 +67,10 @@ it('should parse the header', () => {
 it('should parse the old balance (#1)', () => {
   expect(
     parse(
-      '10155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
-    ).balance.old
+      statement(
+        '10155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
+      )
+    )[0].balance.old
   ).toMatchInlineSnapshot(`
     {
       "account": {
@@ -60,8 +96,10 @@ it('should parse the old balance (#1)', () => {
 it('should parse the old balance (#2)', () => {
   expect(
     parse(
-      '13155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
-    ).balance.old
+      statement(
+        '13155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
+      )
+    )[0].balance.old
   ).toMatchInlineSnapshot(`
     {
       "account": {
@@ -84,8 +122,10 @@ it('should parse the old balance (#2)', () => {
 it('should parse information 3.1 (#1)', () => {
   expect(
     parse(
-      '31000100010007500005482        004800001001BVBA.BAKKER PIET                                                                  1 0'
-    ).information
+      statement(
+        '31000100010007500005482        004800001001BVBA.BAKKER PIET                                                                  1 0'
+      )
+    )[0].information
   ).toMatchInlineSnapshot(`
     [
       {
@@ -118,8 +158,10 @@ it('should parse information 3.1 (#1)', () => {
 it('should parse information 3.1 (#2)', () => {
   expect(
     parse(
-      '31000100073403076534383000143  335370000ekeningING Plus BE12 3215 1548 2121 EUR Compte à vue BE25 3215 2158 2315             0 1'
-    ).information
+      statement(
+        '31000100073403076534383000143  335370000ekeningING Plus BE12 3215 1548 2121 EUR Compte à vue BE25 3215 2158 2315             0 1'
+      )
+    )[0].information
   ).toMatchInlineSnapshot(`
     [
       {
@@ -147,8 +189,10 @@ it('should parse information 3.1 (#2)', () => {
 it('should parse information 3.2', () => {
   expect(
     parse(
-      '3200010001MAIN STREET 928                    5480 SOME CITY                                                                  0 0'
-    ).information
+      statement(
+        '3200010001MAIN STREET 928                    5480 SOME CITY                                                                  0 0'
+      )
+    )[0].information
   ).toMatchInlineSnapshot(`
     [
       {
@@ -165,8 +209,10 @@ it('should parse information 3.2', () => {
 it('should parse information 3.3', () => {
   expect(
     parse(
-      '3300010001SOME INFORMATION ABOUT THIS TRANSACTION                                                                            0 0'
-    ).information
+      statement(
+        '3300010001SOME INFORMATION ABOUT THIS TRANSACTION                                                                            0 0'
+      )
+    )[0].information
   ).toMatchInlineSnapshot(`
     [
       {
@@ -183,8 +229,10 @@ it('should parse information 3.3', () => {
 it('should parse message 4 (#1)', () => {
   expect(
     parse(
-      '4 00010005                      THIS IS A PUBLIC MESSAGE                                                                       0'
-    ).free_communications
+      statement(
+        '4 00010005                      THIS IS A PUBLIC MESSAGE                                                                       0'
+      )
+    )[0].free_communications
   ).toMatchInlineSnapshot(`
     [
       {
@@ -200,8 +248,10 @@ it('should parse message 4 (#1)', () => {
 it('should parse message 4 (#2)', () => {
   expect(
     parse(
-      '4 00020000                                              ACCOUNT INFORMATION                                                    1'
-    ).free_communications
+      statement(
+        '4 00020000                                              ACCOUNT INFORMATION                                                    1'
+      )
+    )[0].free_communications
   ).toMatchInlineSnapshot(`
     [
       {
@@ -217,11 +267,11 @@ it('should parse message 4 (#2)', () => {
 it('should keep the whitespace between the records of a single free communication', () => {
   expect(
     parse(
-      [
+      statement(
         `4 00010000${' '.repeat(22)}${'THE FIRST LINE'.padEnd(80)}${' '.repeat(15)}1`,
-        `4 00010001${' '.repeat(22)}${'THE SECOND LINE'.padEnd(80)}${' '.repeat(15)}0`,
-      ].join('\n')
-    ).free_communications
+        `4 00010001${' '.repeat(22)}${'THE SECOND LINE'.padEnd(80)}${' '.repeat(15)}0`
+      )
+    )[0].free_communications
   ).toMatchObject([{ sequence: '0001', text: 'THE FIRST LINE THE SECOND LINE' }])
 })
 
@@ -230,11 +280,11 @@ it('should not merge different free communications', () => {
   // belongs to the same free communication.
   expect(
     parse(
-      [
+      statement(
         `4 00010000${' '.repeat(22)}${'THE FIRST MESSAGE'.padEnd(80)}${' '.repeat(15)}1`,
-        `4 00020000${' '.repeat(22)}${'THE SECOND MESSAGE'.padEnd(80)}${' '.repeat(15)}0`,
-      ].join('\n')
-    ).free_communications
+        `4 00020000${' '.repeat(22)}${'THE SECOND MESSAGE'.padEnd(80)}${' '.repeat(15)}0`
+      )
+    )[0].free_communications
   ).toMatchObject([
     { sequence: '0001', text: 'THE FIRST MESSAGE' },
     { sequence: '0002', text: 'THE SECOND MESSAGE' },
@@ -248,15 +298,15 @@ it('should keep information records that do not belong to a movement', () => {
     `31${sequence}0002${reference.padEnd(21)}001120000${text.padEnd(73)}${' '.repeat(12)}0 0`
 
   let result = parse(
-    [
+    statement(
       // Both movements have the same sequence and reference number, therefore the information record
       // belongs to both of them
       movement('0000'),
       movement('0001'),
       information('0001', 'REF-1', 'MATCHED'),
-      information('0002', 'REF-2', 'UNMATCHED'),
-    ].join('\n')
-  )
+      information('0002', 'REF-2', 'UNMATCHED')
+    )
+  )[0]
 
   expect(result.movements).toMatchObject([
     { information: [{ communication: 'MATCHED' }] },
@@ -268,11 +318,21 @@ it('should keep information records that do not belong to a movement', () => {
 it('should parse the new balance', () => {
   expect(
     parse(
-      '8225001548226815 EUR0BE                  1000000500012100120515                                                                0'
-    ).balance.new
+      statement(
+        '8225001548226815 EUR0BE                  1000000500012100120515                                                                0'
+      )
+    )[0].balance.new
   ).toMatchInlineSnapshot(`
     {
-      "account": {},
+      "account": {
+        "country": "BE",
+        "currency": "EUR",
+        "extension_zone": "",
+        "number": "001548226815",
+        "qualification_code": "0",
+        "type": 0,
+        "type_description": "Belgian account number",
+      },
       "balance": -500012.1,
       "date": 2015-05-12T00:00:00.000Z,
       "link_code": "0",
@@ -285,8 +345,10 @@ it('should parse the new balance', () => {
 it('should parse movement 2.1', () => {
   expect(
     parse(
-      '21000100000001200002835        0000000001767820251214001120000112/4554/46812   813                                 25121421401 0'
-    ).movements
+      statement(
+        '21000100000001200002835        0000000001767820251214001120000112/4554/46812   813                                 25121421401 0'
+      )
+    )[0].movements
   ).toMatchInlineSnapshot(`
     [
       {
@@ -319,8 +381,10 @@ it('should parse movement 2.1', () => {
 it('should parse movement 2.2', () => {
   expect(
     parse(
-      '2200010000  ANOTHER MESSAGE                                           54875                       GEBCEEBB                   1 0'
-    ).movements
+      statement(
+        '2200010000  ANOTHER MESSAGE                                           54875                       GEBCEEBB                   1 0'
+      )
+    )[0].movements
   ).toMatchInlineSnapshot(`
     [
       {
@@ -343,8 +407,10 @@ it('should parse movement 2.2', () => {
 it('should parse movement 2.3', () => {
   expect(
     parse(
-      '2300010000BE54805480215856                  EURBVBA.BAKKER PIET                         MESSAGE                              0 1'
-    ).movements
+      statement(
+        '2300010000BE54805480215856                  EURBVBA.BAKKER PIET                         MESSAGE                              0 1'
+      )
+    )[0].movements
   ).toMatchInlineSnapshot(`
     [
       {
@@ -370,12 +436,12 @@ it('should parse movement 2.3', () => {
 function parseStructuredMovement(communication: string) {
   let zones = communication.padEnd(53 + 53 + 43)
   let movement = parse(
-    [
+    statement(
       `21000100000001200002835        0000000001767820251214001120001${zones.slice(0, 53)}25121421401 0`,
       `2200010000${zones.slice(53, 106)}${' '.repeat(62)}1 0`,
-      `2300010000${' '.repeat(72)}${zones.slice(106, 149)}0 0`,
-    ].join('\n')
-  ).movements[0]
+      `2300010000${' '.repeat(72)}${zones.slice(106, 149)}0 0`
+    )
+  )[0].movements[0]
 
   return movement.communication as unknown as Record<string, unknown>
 }
@@ -539,12 +605,12 @@ it('should parse the maturity date of a guarantee without fixed term (123) as `n
 function parseStructuredInformation(communication: string) {
   let zones = communication.padEnd(73 + 105 + 90)
   let information = parse(
-    [
+    statement(
       `31000100010007500005482        004800001${zones.slice(0, 73)}${' '.repeat(12)}1 0`,
       `3200010001${zones.slice(73, 178)}${' '.repeat(10)}1 0`,
-      `3300010001${zones.slice(178, 268)}${' '.repeat(25)}0 0`,
-    ].join('\n')
-  ).information[0]
+      `3300010001${zones.slice(178, 268)}${' '.repeat(25)}0 0`
+    )
+  )[0].information[0]
 
   return information.communication as unknown as Record<string, unknown>
 }
@@ -615,8 +681,8 @@ it.each([
 
 it('should describe categories that cover multiple fees as a string', () => {
   let [information] = parse(
-    `31000100010007500005482        002012020${' '.repeat(85)}0 0`
-  ).information
+    statement(`31000100010007500005482        002012020${' '.repeat(85)}0 0`)
+  )[0].information
 
   expect(information).toMatchObject({
     transaction_code: {
@@ -629,8 +695,10 @@ it('should describe categories that cover multiple fees as a string', () => {
 it('should parse the trailer', () => {
   expect(
     parse(
-      '9               000015000000016837520000000003967220                                                                           1'
-    ).trailer
+      statement(
+        '9               000015000000016837520000000003967220                                                                           1'
+      )
+    )[0].trailer
   ).toMatchInlineSnapshot(`
     {
       "credit_amount": 3967.22,
@@ -651,7 +719,7 @@ it.each([
   { file: 'sample7.cod', movements: 4, old: 17752.12, new: 17832.12 },
   { file: 'sample8.cod', movements: 2, old: 1293.45, new: 648.56 },
 ])('should parse $file', async ({ file, movements, ...balance }) => {
-  let result = parse(await readFile(path.resolve(__dirname, 'samples', file), 'utf8'))
+  let [result] = parse(await readFile(path.resolve(__dirname, 'samples', file), 'utf8'))
 
   expect(result.movements).toHaveLength(movements)
   expect(result.balance.old.balance).toBe(balance.old)
