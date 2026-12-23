@@ -2,10 +2,7 @@
 // - NL: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/80b1b846f1-1764229574/standard-coda-nl_-2025.pdf
 // - EN: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/5d601609cd-1754302976/standard-coda-2.7-en.pdf
 
-import { match, __ } from './utils/match.ts'
-import { StringStream } from './utils/string-stream.ts'
-
-type Record = { line: string; lineNumber: number }
+type Line = { line: string; lineNumber: number }
 
 export type Statement = ReturnType<typeof parseStatement>
 export type Information = ReturnType<typeof parseInformation>
@@ -20,7 +17,7 @@ export interface Movement extends ReturnType<typeof parseMovement> {
 
 // A single file can contain multiple statements, each one starts with its own header record
 export function parse(coda: string) {
-  let statements: Record[][] = []
+  let statements: Line[][] = []
 
   for (let [i, line] of coda.trim().split(/\r?\n/).entries()) {
     if (line.trim() === '') continue
@@ -38,7 +35,7 @@ export function parse(coda: string) {
   return statements.map((records) => parseStatement(records))
 }
 
-function parseStatement(records: Record[]) {
+function parseStatement(records: Line[]) {
   let header: ReturnType<typeof parseHeader> | null = null
   let oldBalance: ReturnType<typeof parseOldBalance> | null = null
   let newBalance: ReturnType<typeof parseNewBalance> | null = null
@@ -79,7 +76,7 @@ function parseStatement(records: Record[]) {
     switch (line[0] === '2' || line[0] === '3' ? line.slice(0, 2) : line[0]) {
       // 0 = header record
       case '0': {
-        header = parseHeader(new StringStream(line))
+        header = parseHeader(line)
         break
       }
 
@@ -185,7 +182,9 @@ function parseStatement(records: Record[]) {
 }
 
 // Header record 0
-function parseHeader(stream: StringStream) {
+function parseHeader(line: string) {
+  let stream = new StringStream(line)
+
   return {
     // Creation date (DDMMYY) - Repairing or duplicating does not alter the original creation date.
     date: parseDate(stream.skip(1 + 4).take(6)),
@@ -197,17 +196,17 @@ function parseHeader(stream: StringStream) {
     application_code: stream.take(2),
 
     // If duplicate "D", otherwise blank
-    duplicate: stream.take(1) === Duplicate,
+    duplicate: stream.take(1) === 'D',
 
     // File reference as determined by the bank or blank
-    file_reference: stream.skip(7).take(10).trim(),
+    file_reference: stream.skip(7).text(10),
 
     account: {
       // Name addressee
-      name: stream.take(26).trim(),
+      name: stream.text(26),
 
       // BIC of the bank holding the account (8 characters followed by 3 blanks or 11 characters)
-      bic: stream.take(11).trim(),
+      bic: stream.text(11),
 
       // Identification number of the Belgium-based account holder: 0 + company number
       identification_number: stream.take(11),
@@ -217,13 +216,13 @@ function parseHeader(stream: StringStream) {
     external_application_code: stream.skip(1).take(5),
 
     // Blank or Transaction reference
-    transaction_reference: stream.take(16).trim(),
+    transaction_reference: stream.text(16),
 
     // Blank or Related reference
-    related_reference: stream.take(16).trim(),
+    related_reference: stream.text(16),
 
     // Version code = 2
-    version: Number(stream.skip(7).take(1)),
+    version: stream.skip(7).number(1),
   }
 }
 
@@ -269,13 +268,7 @@ function parseOldBalance(line: string) {
       // Old balance
       //
       // (12 pos. + 3 decimals)
-      balance:
-        (Number(line.slice(43, 58)) *
-          match(line[42], {
-            [Sign.Credit]: 1,
-            [Sign.Debit]: -1,
-          })) /
-        1_000,
+      balance: parseSignedAmount(line.slice(43, 58), line[42]),
 
       // Old balance date (DDMMYY)
       //
@@ -313,11 +306,11 @@ function parseAccount(structure: number, line: string) {
       return {
         type: structure,
         type_description: 'Belgian account number',
-        number: stream.take(12).trim(),
-        currency: stream.skip(1).take(3).trim(),
-        qualification_code: stream.take(1).trim(),
-        country: stream.take(2).trim(),
-        extension_zone: stream.skip(3).take(15).trim(),
+        number: stream.text(12),
+        currency: stream.skip(1).text(3),
+        qualification_code: stream.text(1),
+        country: stream.text(2),
+        extension_zone: stream.skip(3).text(15),
       }
 
     // 1 = Foreign account number
@@ -327,8 +320,8 @@ function parseAccount(structure: number, line: string) {
       return {
         type: structure,
         type_description: 'Foreign account number',
-        number: stream.take(34).trim(),
-        currency: stream.take(3).trim(),
+        number: stream.text(34),
+        currency: stream.text(3),
       }
 
     // 2 = IBAN of the Belgian account number
@@ -339,8 +332,8 @@ function parseAccount(structure: number, line: string) {
       return {
         type: structure,
         type_description: 'IBAN of the Belgian account number',
-        number: stream.take(31).trim(),
-        currency: stream.skip(3).take(3).trim(),
+        number: stream.text(31),
+        currency: stream.skip(3).text(3),
       }
 
     // 3 = IBAN of the foreign account number
@@ -350,8 +343,8 @@ function parseAccount(structure: number, line: string) {
       return {
         type: structure,
         type_description: 'IBAN of the foreign account number',
-        number: stream.take(34).trim(),
-        currency: stream.take(3).trim(),
+        number: stream.text(34),
+        currency: stream.text(3),
       }
 
     default:
@@ -390,16 +383,10 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
     // 1 = debit
 
     // Amount: 12 pos. + 3 decimals
-    amount:
-      (Number(line.slice(32, 47)) *
-        match(line[31], {
-          [Sign.Credit]: 1,
-          [Sign.Debit]: -1,
-        })) /
-      1_000,
+    amount: parseSignedAmount(line.slice(32, 47), line[31]),
 
     // Value date or 000000 if not known (DDMMYY)
-    value_date: line.slice(47, 53) === UnknownDate ? null : parseDate(line.slice(47, 53)),
+    value_date: parseOptionalDate(line.slice(47, 53)),
 
     // Transaction code (see enclosure II)
     transaction_code: parseTransactionCode(line.slice(53, 61)),
@@ -408,10 +395,7 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
     //
     // 0 = none or unstructured
     // 1 = structured
-    communication_type: match(line[61], {
-      '0': 'unstructured',
-      '1': 'structured',
-    }),
+    communication_type: line[61] === '1' ? 'structured' : 'unstructured',
 
     // Communication zone:
     //
@@ -507,10 +491,7 @@ function parseInformation(
     //
     // 0 = none or unstructured
     // 1 = structured
-    communication_type: match(line[39], {
-      '0': 'unstructured',
-      '1': 'structured',
-    }),
+    communication_type: line[39] === '1' ? 'structured' : 'unstructured',
 
     // Communication:
     //
@@ -544,13 +525,7 @@ function parseNewBalance(line: string) {
     // New balance
     //
     // (12 pos. + 3 decimals)
-    balance:
-      (Number(line.slice(42, 57)) *
-        match(line[41], {
-          [Sign.Credit]: 1,
-          [Sign.Debit]: -1,
-        })) /
-      1_000,
+    balance: parseSignedAmount(line.slice(42, 57), line[41]),
 
     // New balance date (DDMMYY)
     date: parseDate(line.slice(57, 63)),
@@ -600,659 +575,27 @@ function parseTrailer(line: string) {
 }
 
 function parseTransactionCode(input: string) {
-  let stream = new StringStream(input)
+  let family = input.slice(1, 3)
+  let transaction = input.slice(3, 5)
+  let category = input.slice(5, 8)
 
   return {
     // Type
-    type: stream.take(1),
+    type: input[0],
 
     // 01 to 39: Domestic or local SEPA transactions
     // 41 to 79: Foreign/non-SEPA transactions
     // 80 to 89: Other families
-    //
-    // 01 Domestic or local SEPA credit transfers
-    //   41 International credit transfers - non-SEPA credit transfers
-    // 02 Instant SEPA credit transfer
-    // 03 Cheques
-    //   43 Foreign cheques
-    // 04 Cards
-    // 05 Direct debit
-    // 07 Domestic commercial paper
-    //   47 Foreign commercial paper
-    // 09 Counter transactions
-    // 11 Securities
-    // 13 Credit
-    // 30 Various transactions
-    // 35 Closing (periodical settlements for interest, costs, ...)
-    // 80 Separately charged costs and provisions
-    family: stream.take(2),
-    get family_description() {
-      return match(this.family, {
-        '01': 'Domestic or local SEPA credit transfers',
-        '41': 'International credit transfers - non-SEPA credit transfers',
-        '02': 'Instant SEPA credit transfer',
-        '03': 'Cheques',
-        '43': 'Foreign cheques',
-        '04': 'Cards',
-        '05': 'Direct debit',
-        '07': 'Domestic commercial paper',
-        '47': 'Foreign commercial paper',
-        '09': 'Counter transactions',
-        '11': 'Securities',
-        '13': 'Credit',
-        '30': 'Various transactions',
-        '35': 'Closing (periodical settlements for interest, costs, ...)',
-        '80': 'Separately charged costs and provisions',
+    family,
+    family_description: FAMILIES[family] ?? UNKNOWN,
 
-        [__]: '<Unknown>',
-      })
-    },
-
-    // Transaction
-    transaction: stream.take(2),
-    get transaction_description() {
-      return match(this.family, {
-        // Domestic or local SEPA credit transfers
-        '01': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Individual transfer order',
-            '02': 'Individual transfer order initiated by the bank',
-            '03': 'Standing order',
-            '05': 'Payment of wages, etc.',
-            '07': 'Collective transfer',
-            '13': 'Transfer from your account',
-            '17': 'Financial centralisation',
-            '37': 'Costs',
-            '39': 'Your issue circular cheque',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Transfer in your favour',
-            '51': 'Transfer in your favour – initiated by the bank',
-            '52': 'Payment in your favour',
-            '54': 'Unexecutable transfer order',
-            '60': 'Non-presented circular cheque',
-            '62': 'Unpaid postal order',
-            '64': 'Transfer to your account',
-            '66': 'Financial centralization',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Instant SEPA credit transfer
-        '02': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Individual transfer order',
-            '02': 'Individual transfer order initiated by the bank',
-            '03': 'Standing order',
-            '05': 'Payment of wages, etc.',
-            '07': 'Collective transfer',
-            '13': 'Transfer from your account',
-            '17': 'Financial centralisation',
-            '37': 'Costs',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Transfer in your favour',
-            '51': 'Transfer in your favour – initiated by the bank',
-            '52': 'Payment in your favour',
-            '54': 'Unexecutable transfer order',
-            '64': 'Transfer to your account',
-            '66': 'Financial centralization',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Cheques
-        '03': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Payment of your cheque',
-            '05': 'Payment of voucher',
-            '09': 'Unpaid voucher',
-            '11': 'Department store cheque',
-            '15': 'Your purchase bank cheque',
-            '17': 'Your certified cheque',
-            '37': 'Cheque-related costs',
-            '38': 'Provisionally unpaid',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '52': 'First credit of cheques, vouchers, luncheon vouchers, postal orders, credit under usual reserve',
-            '58': 'Remittance of cheques, vouchers, etc. credit after collection',
-            '60': 'Reversal of voucher',
-            '62': 'Reversal of cheque',
-            '63': 'Second credit of unpaid cheque',
-            '66': 'Remittance of cheque by your branch - credit under usual reserve',
-            '87': 'Reimbursement of cheque-related costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Cards
-        '04': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Loading a GSM card',
-            '02': 'Payment by means of a payment card within the Eurozone',
-            '03': 'Settlement credit cards',
-            '04': 'Cash withdrawal from an ATM',
-            '05': 'Loading Proton',
-            '06': 'Payment with tank card',
-            '07': 'Payment by GSM',
-            '08': 'Payment by means of a payment card outside the Eurozone',
-            '09': 'Upload of prepaid card',
-            '10': 'Correction for prepaid card',
-            '37': 'Costs',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Credit after a payment at a terminal',
-            '51': 'Unloading Proton',
-            '52': 'Loading GSM cards',
-            '53': 'Cash deposit at an ATM',
-            '54': 'Download of prepaid card',
-            '55': 'Income from payments by GSM',
-            '56': 'Correction for prepaid card',
-            '68': 'Credit after Proton payments',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Direct debit
-        '05': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Payment',
-            '03': 'Unpaid debt',
-            '05': 'Reimbursement',
-            '37': 'Costs',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Credit after collection',
-            '52': 'Credit under usual reserve',
-            '54': 'Reimbursement',
-            '56': 'Unexecutable reimbursement',
-            '58': 'Reversal',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Domestic commercial paper
-        '07': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Payment commercial paper',
-            '05': 'Commercial paper claimed back',
-            '06': 'Extension of maturity date',
-            '07': 'Unpaid commercial paper',
-            '08': 'Payment in advance',
-            '09': "Agio on supplier's bill",
-            '37': 'Costs related to commercial paper',
-            '39': 'Return of an irregular bill of exchange',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Remittance of commercial paper - credit after collection',
-            '52': 'Remittance of commercial paper - credit under usual reserve',
-            '54': 'Remittance of commercial paper - for discount',
-            '56': "Remittance of supplier's bill with guarantee",
-            '58': "Remittance of supplier's bill without guarantee",
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Counter transactions
-        '09': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Cash withdrawal',
-            '05': 'Purchase of foreign bank notes',
-            '07': 'Purchase of gold/pieces',
-            '09': 'Purchase of petrol coupons',
-            '13': 'Cash withdrawal by your branch or agents',
-            '17': 'Purchase of fiscal stamps',
-            '19': 'Difference in payment',
-            '25': "Purchase of traveller's cheque",
-            '37': 'Costs',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Cash payment',
-            '52': 'Payment night safe',
-            '58': 'Payment by your branch/agents',
-            '60': 'Sale of foreign bank notes',
-            '62': 'Sale of gold/pieces under usual reserve',
-            '68': 'Difference in payment',
-            '70': "Sale of traveller's cheque",
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Securities
-        '11': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Purchase of securities',
-            '02': 'Tenders',
-            '03': 'Subscription to securities',
-            '04': 'Issues',
-            '05': 'Partial payment subscription',
-            '06': 'Share option plan – exercising an option',
-            '09': 'Settlement of securities',
-            '11': 'Payable coupons/repayable securities',
-            '13': 'Your repurchase of issue',
-            '15': 'Interim interest on subscription',
-            '17': 'Management fee',
-            '19': 'Regularisation costs',
-            '37': 'Costs',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Sale of securities',
-            '51': 'Tender',
-            '52': 'Payment of coupons from a deposit or settlement of coupons delivered over the counter - credit under usual reserve',
-            '58': 'Repayable securities from a deposit or delivered at the counter - credit under usual reserve',
-            '62': 'Interim interest on subscription',
-            '64': 'Your issue',
-            '66': 'Retrocession of issue commission',
-            '68': 'Compensation for missing coupon',
-            '70': 'Settlement of securities',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Credits
-        '13': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Short-term loan',
-            '02': 'Long-term loan',
-            '05': 'Settlement of fixed advance',
-            '07': 'Your repayment instalment',
-            '11': 'Your repayment mortgage loan',
-            '13': 'Settlement of bank acceptances',
-            '15': 'Your repayment hire-purchase and similar claims',
-            '19': 'Documentary import credits',
-            '21': 'Other credit applications',
-            '37': 'Credit-related costs',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-
-            '50': 'Settlement of instalment credit',
-            '54': 'Fixed advance – capital and interest',
-            '55': 'Fixed advance – interest only',
-            '56': 'Subsidy',
-            '60': 'Settlement of mortgage loan',
-            '62': 'Term loan',
-            '68': 'Documentary export credits',
-            '70': 'Settlement of discount bank acceptance',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Miscellaneous transactions
-        '30': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Spot purchase of foreign exchange',
-            '03': 'Forward purchase of foreign exchange',
-            '05': 'Capital and/or interest term investment',
-            '33': 'Value (date) correction',
-            '37': 'Costs',
-            '39': 'Undefined transaction',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Spot sale of foreign exchange',
-            '52': 'Forward sale of foreign exchange',
-            '54': 'Capital and/or interest term investment',
-            '55': 'Interest term investment',
-            '83': 'Value (date) correction',
-            '87': 'Reimbursement of costs',
-            '89': 'Undefined transaction',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Closing (e.g.: periodical settlements for interest, costs, ...)
-        '35': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Closing',
-            '37': 'Costs',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Closing',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Foreign/non-SEPA credit transfers
-        '41': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Transfer',
-            '03': 'Standing order',
-            '05': 'Collective payments of wages',
-            '07': 'Collective transfers',
-            '13': 'Transfer from your account',
-            '17': 'Financial centralisation (debit)',
-            '37': 'Costs relating to outgoing foreign transfers and non-SEPA transfers',
-            '38': 'Costs relating to incoming foreign and non-SEPA transfers',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Transfer',
-            '64': 'Transfer to your account',
-            '66': 'Financial centralisation (credit)',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Foreign cheques
-        '43': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Payment of a foreign cheque',
-            '07': 'Unpaid foreign cheque',
-            '15': 'Purchase of an international bank cheque',
-            '37': 'Costs relating to payment of foreign cheques',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '52': 'Remittance of foreign cheque credit under usual reserve',
-            '58': 'Remittance of foreign cheque credit after collection',
-            '62': 'Reversal of cheques',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Foreign commercial paper
-        '47': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '01': 'Payment of foreign bill',
-            '05': 'Bill claimed back',
-            '06': 'Extension',
-            '07': 'Unpaid foreign bill',
-            '11': 'Payment documents abroad',
-            '13': "Discount foreign supplier's bills",
-            '14': 'Warrant fallen due',
-            '37': 'Costs relating to the payment of a foreign bill',
-            // 40 to 48: Codes proper to each bank
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '50': 'Remittance of foreign bill credit after collection',
-            '52': 'Remittance of foreign bill credit under usual reserve',
-            '54': 'Discount abroad',
-            '56': "Remittance of guaranteed foreign supplier's bill",
-            '58': "Remittance of foreign supplier's bill without guarantee",
-            '60': 'Remittance of documents abroad - credit under usual reserve',
-            '62': 'Remittance of documents abroad - credit after collection',
-            '64': 'Warrant',
-            '87': 'Reimbursement of costs',
-            // 90 to 98: Codes proper to each bank
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        // Fees and commissions charged separately
-        '80': () => {
-          return match(this.transaction, {
-            // Debit transactions
-            '02': 'Costs relating to electronic output',
-            '04': 'Costs for holding a documentary cash credit',
-            '06': 'Damage relating to bills and cheques',
-            '07': 'Insurance costs',
-            '08': 'Registering compensation for savings accounts',
-            '09': 'Postage',
-            '10': 'Purchase of Smartcard',
-            '11': 'Costs for the safe custody of correspondence',
-            '12': 'Costs for opening a bank guarantee',
-            '13': 'Renting of safes',
-            '14': 'Handling costs instalment credit',
-            '15': 'Night safe',
-            '16': 'Bank confirmation to revisor or accountant',
-            '17': 'Charge for safe custody',
-            '18': 'Trade information',
-            '19': 'Special charge for safe custody',
-            '20': 'Drawing up a certificate',
-            '21': 'Pay-packet charges',
-            '22': 'Management/custody',
-            '23': 'Research costs',
-            '24': 'Participation in and management of interest refund system',
-            '25': 'Renting of direct debit box',
-            '26': 'Travel insurance premium',
-            '27': 'Subscription fee',
-            '29': 'Information charges',
-            '31': 'Writ service fee',
-            '33': 'Miscellaneous fees and commissions',
-            '35': 'Costs',
-            '37': 'Access right to database',
-            '39': 'Surety fee',
-            '41': 'Research costs',
-            '43': 'Printing of forms',
-            '45': 'Documentary credit charges',
-            '47': 'Charging fees for transactions',
-            '49': 'Cancellation or correction',
-
-            // Credit transactions
-            '99': 'Cancellation or correction',
-
-            [__]: '<Unknown>',
-          })
-        },
-
-        [__]: '<Unknown>',
-      })
-    },
+    // Transaction, the meaning depends on the family
+    transaction,
+    transaction_description: TRANSACTIONS[family]?.[transaction] ?? UNKNOWN,
 
     // Category
-    category: stream.take(3),
-    get category_description() {
-      return match(this.category, {
-        '000': 'Net amount',
-        '001': 'Interest received',
-        '002': 'Interest paid',
-        '003': 'Credit commission',
-        '004': 'Postage',
-        '005': 'Renting of letterbox',
-        '006': 'Various fees/commissions',
-        '007': 'Access right to database',
-        '008': 'Information charges',
-        '009': 'Travelling expenses',
-        '010': 'Writ service fee',
-        '011': 'VAT',
-        '012': 'Exchange commission',
-        '013': 'Payment commission',
-        '014': 'Collection commission',
-        '015': 'Correspondent charges',
-        '016': 'Negative interest',
-        '017': 'Research costs',
-        '018': 'Tental guarantee charges',
-        '019': 'Tax on physical delivery',
-        '020': 'Costs of physical delivery',
-        '021': 'Costs for drawing up a bank cheque',
-        '022': 'Priority costs',
-        '023': 'Exercising fee',
-        '024': 'Growth premium',
-        '025': 'Individual entry for exchange charges',
-        '026': 'Handling commission',
-        '027': 'Charges for unpaid bills',
-        '028': 'Fidelity premium',
-        '029': 'Protest charges',
-        '030': 'Account insurance',
-        '031': 'Charges foreign cheque',
-        '032': 'Drawing up a circular cheque',
-        '033': 'Charges for a foreign bill',
-        '034': 'Reinvestment fee',
-        '035': 'Charges foreign documentary bill',
-        '036': 'Costs relating to a refused cheque',
-        '037': 'Commission for handling charges',
-        '039': 'Telecommunications',
-        '041': 'Credit card costs',
-        '042': 'Payment card costs',
-        '043': 'Insurance costs',
-        '045': 'Handling costs',
-        '047': 'Charges extension bill',
-        '049': 'Fiscal stamps/stamp duty',
-        '050': 'Capital term investment',
-        '051': 'Withholding tax',
-        '052': '',
-        '053': 'Printing of forms',
-        '055': 'Repayment loan or credit capital',
-        '057': 'Interest subsidy',
-        '058': 'Capital premium',
-        '059': 'Default interest',
-        '061': 'Charging fees for transactions',
-        '063': 'Rounding differences',
-        '065': 'Interest payment advice',
-        '066': 'Fixed loan advance – reimbursement',
-        '067': 'Fixed loan advance - extension',
-        '068': 'Countervalue of an entry',
-        '069': 'Forward arbitrage contracts: sum to be supplied by customer',
-        '070': 'Forward arbitrage contracts: sum to be supplied by bank',
-        '071': 'Fixed loan advance - availability',
-        '072': 'Countervalue of commission to third party',
-        '073': 'Costs of ATM abroad',
-        '074': 'Mailing costs',
-        '100': 'Gross amount',
-        '200': 'Overall documentary credit charges',
-        '201': 'Advice notice commission',
-        '202': ['Advising commission', 'Additional advising commission'].join('\n'),
-        '203': [
-          'Confirmation fee',
-          'Additional confirmation fee',
-          'Commitment fee',
-          'Flat fee',
-          'Confirmation reservation commission',
-          'Additional reservation commission',
-        ].join('\n'),
-        '204': 'Amendment fee',
-        '205': [
-          'Documentary payment commission',
-          'Document commission',
-          'Drawdown fee',
-          'Negotiation fee',
-        ].join('\n'),
-        '206': 'Surety fee/payment under reserve',
-        '207': 'Non-conformity fee',
-        '208': 'Commitment fee deferred payment',
-        '209': 'Transfer commission',
-        '210': 'Commitment fee',
-        '211': ['Credit arrangement fee', 'Additional credit arrangement fee'].join('\n'),
-        '212': 'Warehousing fee',
-        '213': 'Financing fee',
-        '214': 'Issue commission (delivery order)',
-        '400': 'Acceptance fee',
-        '401': 'Visa charges',
-        '402': 'Certification costs',
-        '403': 'Minimum discount rate',
-        '404': 'Discount commission',
-        '405': 'Bill guarantee commission',
-        '406': 'Collection charges',
-        '407': 'Costs Article 45',
-        '408': 'Cover commission',
-        '409': 'Safe deposit charges',
-        '410': 'Reclamation charges',
-        '411': 'Fixed collection charge',
-        '412': 'Advice of expiry charges',
-        '413': 'Acceptance charges',
-        '414': 'Regularisation charges',
-        '415': 'Surety fee',
-        '416': 'Charges for the deposit of security',
-        '418': 'Endorsement commission',
-        '419': 'Bank service fee',
-        '420': 'Retention charges',
-        '425': "Foreign broker's commission",
-        '426': "Belgian broker's commission",
-        '427': 'Belgian Stock Exchange tax',
-        '428': 'Interest accrued',
-        '429': 'Foreign Stock Exchange tax',
-        '430': 'Recovery of foreign tax',
-        '431': 'Delivery of a copy',
-        '435': 'Tax on physical securities',
-        '436': 'Supplementary tax',
-        '437': 'Speculation tax',
-        '438': 'Securities account tax',
-
-        // Categories 700 to 999 proper to each bank
-
-        [__]: '<Unknown>',
-      })
-    },
+    category,
+    category_description: CATEGORIES[category] ?? UNKNOWN,
   }
 }
 
@@ -1276,22 +619,16 @@ function parseCommunicationDetail(line: string, type: string) {
         case '001':
           return {
             // Name
-            name: stream.take(70).trim(),
+            name: stream.text(70),
 
             // Street, number, bus
-            address: stream
-              .take(35)
-              .trim()
-              .replace(/\s{2,}/g, ' '),
+            address: stream.text(35).replace(/\s{2,}/g, ' '),
 
             // Locality
-            locality: stream
-              .take(35)
-              .trim()
-              .replace(/\s{2,}/g, ' '),
+            locality: stream.text(35).replace(/\s{2,}/g, ' '),
 
             // Identification code
-            identification_code: stream.take(35).trim(),
+            identification_code: stream.text(35),
           }
 
         // Communication from the bank
@@ -1301,51 +638,43 @@ function parseCommunicationDetail(line: string, type: string) {
         // Data concerning the correspondent
         case '005':
           return {
-            value: [
-              stream.take(35).trim(),
-              stream.take(35).trim(),
-              stream.take(35).trim(),
-              stream.take(35).trim(),
-            ].join('\n'),
+            value: [stream.text(35), stream.text(35), stream.text(35), stream.text(35)].join('\n'),
           }
 
         // Information concerning the detail amount
         case '006':
           return {
             // Description of the detail
-            description: stream.take(30).trim(),
+            description: stream.text(30),
 
             // Currency (ISO code)
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Amount (12 + 3)
-            amount:
-              (Number(stream.take(12 + 3)) *
-                // Sign of the amount
-                //
-                // 0 = Credit
-                // 1 = Debit
-                match(stream.take(1), {
-                  [Sign.Credit]: 1,
-                  [Sign.Debit]: -1,
-                })) /
-              1_000,
+            amount: parseSignedAmount(
+              stream.take(12 + 3),
+              // Sign of the amount
+              //
+              // 0 = Credit
+              // 1 = Debit
+              stream.take(1)
+            ),
 
             // Category
-            category: Number(stream.take(3).trim()),
+            category: stream.number(3),
           }
 
         // Information concerning the detail cash
         case '007':
           return {
             // Number of notes / coins
-            number: Number(stream.take(7).trim()),
+            number: stream.number(7),
 
             // Note / coin denomination
-            denomination: Number(stream.take(3 + 3).trim()) / 1_000,
+            denomination: stream.number(3, 3),
 
             // Total amount
-            total: Number(stream.take(12 + 3).trim()) / 1_000,
+            total: stream.number(12, 3),
           }
 
         // Identification of the de ultimate beneficiary/creditor (SEPA SCT/SDD)
@@ -1354,23 +683,23 @@ function parseCommunicationDetail(line: string, type: string) {
         case '009':
           return {
             // Name
-            name: stream.take(70).trim(),
+            name: stream.text(70),
 
             // Identification code
-            identification_code: stream.take(35).trim(),
+            identification_code: stream.text(35),
           }
 
         // Information pertaining to sale or purchase of securities
         case '010':
           return {
             // Order number (number given by the bank)
-            order_number: stream.take(13).trim(),
+            order_number: stream.text(13),
 
             // Number or reference of the "securities" file (number given by the bank)
-            bank_reference_number: stream.take(15).trim(),
+            bank_reference_number: stream.text(15),
 
             // Customer reference
-            customer_reference_number: stream.take(13).trim(),
+            customer_reference_number: stream.text(13),
 
             // Type of "securities code"
             //
@@ -1383,92 +712,80 @@ function parseCommunicationDetail(line: string, type: string) {
             // 08 = Wertpapier (Germany)
             // 09 = EOE (European Options Exchange)
             // 99 = Internal code
-            securities_code_type: stream.take(2).trim(),
+            securities_code_type: stream.text(2),
             get securities_code_type_description() {
-              return match(this.securities_code_type, {
-                '01': 'SVM',
-                '02': 'ISIN (ISO)',
-                '04': 'Telekurs (Switz.)',
-                '05': 'Cedol (London)',
-                '06': 'Cedel (Luxemburg)',
-                '07': 'Euroclear',
-                '08': 'Wertpapier (Germany)',
-                '09': 'EOE (European Options Exchange)',
-                '99': 'Internal code',
-
-                [__]: '<Unknown>',
-              })
+              return SECURITIES_CODE_TYPES[this.securities_code_type] ?? UNKNOWN
             },
 
             // Code of the security
-            securities_code_value: stream.take(15).trim(),
+            securities_code_value: stream.text(15),
 
             // Method of entry
             //
             // N = Nominal
             // U = Per unit
-            method: stream.take(1).trim(),
+            method: stream.text(1),
 
             // Number (12 N (8+4))
-            number: Number(stream.take(8 + 4).trim()) / 10_000,
+            number: stream.number(8, 4),
 
             // Currency of issue (ISO currency code)
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Number of security per transaction unit
             //
             // Normal case = 0001
             // Option = number of securities per option (e.g.: 0010, 0100, 0250, 1000, etc.)
-            number_per_transaction_unit: Number(stream.take(4).trim()),
+            number_per_transaction_unit: stream.number(4),
 
             // Currency of quotation (ISO currency code)
-            quotation_currency: stream.take(3).trim(),
+            quotation_currency: stream.text(3),
 
             // Stock Exchange rate in the currency of quotation (method of quotation = method of entry)
             // 8 + 4 pos N
-            stock_exchange_rate: Number(stream.take(8 + 4).trim()) / 10_000,
+            stock_exchange_rate: stream.number(8, 4),
 
             // Exchange rate of the currency of quotation in relation to the reference currency
             // 4 + 8 pos N
-            exchange_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            exchange_rate: stream.number(4, 8),
 
             // Name of the security
             // (3 = nature (alphabetical SVM code), 1 = blanks, 36 = name)
-            name: stream.take(40).trim(),
+            name: stream.text(40),
 
             // Bordereau number
-            bordereau_number: stream.take(13).trim(),
+            bordereau_number: stream.text(13),
 
             // Number of the coupon attached
-            coupon_number: stream.take(8).trim(),
+            coupon_number: stream.text(8),
 
             // Payment day of the coupon
-            coupon_payment_date: stream.take(8).trim(),
+            coupon_payment_date: stream.text(8),
 
             // Country, Stock Exchange and market
-            country_stock_exchange_market: stream.take(30).trim(),
+            country_stock_exchange_market: stream.text(30),
 
             // Date of purchase/sale (DDMMMYYYY)
-            purchase_sale_date: parseOptionalDate(stream.take(8).trim()),
+            purchase_sale_date: stream.date(8),
 
             // Nature of the transaction (e.g.: capital redemption)
-            nature: stream.take(24).trim(),
+            nature: stream.text(24),
 
             // Nominal value
-            nominal_value: Number(stream.take(12 + 3).trim()) / 1_000,
+            nominal_value: stream.number(12, 3),
           }
 
         // Information pertaining to coupons
         case '011':
           return {
             // Order number (number given by the bank)
-            order_number: stream.take(13).trim(),
+            order_number: stream.text(13),
 
             // Number or reference of the "securities" file of the client (number given by the bank)
-            bank_reference_number: stream.take(15).trim(),
+            bank_reference_number: stream.text(15),
 
             // Customer reference
-            customer_reference_number: stream.take(13).trim(),
+            customer_reference_number: stream.text(13),
 
             // Type of "securities code"
             // 01 = SVM
@@ -1480,71 +797,54 @@ function parseCommunicationDetail(line: string, type: string) {
             // 08 = Wertpapier (Germany)
             // 09 = EOE (European Options Exchange)
             // 99 = Internal code
-            securities_code_type: stream.take(2).trim(),
+            securities_code_type: stream.text(2),
             get securities_code_type_description() {
-              return match(this.securities_code_type, {
-                '01': 'SVM',
-                '02': 'ISIN (ISO)',
-                '04': 'Telekurs (Switz.)',
-                '05': 'Cedol (London)',
-                '06': 'Cedel (Luxemburg)',
-                '07': 'Euroclear',
-                '08': 'Wertpapier (Germany)',
-                '09': 'EOE (European Options Exchange)',
-                '99': 'Internal code',
-
-                [__]: '<Unknown>',
-              })
+              return SECURITIES_CODE_TYPES[this.securities_code_type] ?? UNKNOWN
             },
 
             // Code of the security
-            securities_code_value: stream.take(15).trim(),
+            securities_code_value: stream.text(15),
 
             // Number
-            number: Number(stream.take(8 + 4).trim()) / 10_000,
+            number: stream.number(8, 4),
 
             // Name of the security
             // (3 = nature (alphabetical SVM code), 1 = blanks, 36 = name)
-            name: stream.take(40).trim(),
+            name: stream.text(40),
 
             // Currency of issue (ISO currency code)
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Amount of coupon
-            amount: Number(stream.take(8 + 6).trim()) / 1_000_000,
+            amount: stream.number(8, 6),
 
             // Type of amount (1 = dividend; 2 = interest)
-            type: match(stream.take(1).trim(), {
-              '1': 'dividend',
-              '2': 'interest',
-
-              [__]: '<Unknown>',
-            }),
+            type: COUPON_TYPES[stream.take(1)] ?? UNKNOWN,
 
             // Foreign tax rate (in the currency of payment)
-            foreign_tax_rate: Number(stream.take(12 + 3).trim()) / 1_000,
+            foreign_tax_rate: stream.number(12, 3),
 
             // Nature of the transaction (e.g.: half-yearly coupon, advance)
-            nature: stream.take(24).trim(),
+            nature: stream.text(24),
 
             // Number of the coupon paid
-            coupon_number: stream.take(6).trim(),
+            coupon_number: stream.text(6),
 
             // Date (DDMMYY)
-            date: parseOptionalDate(stream.take(6).trim()),
+            date: stream.date(6),
 
             // Exchange rate
-            exchange_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            exchange_rate: stream.number(4, 8),
 
             // Currency chosen for the payment (for payments with option)
             //
             // 3 pos AN (ISO currency code)
-            currency_payment: stream.take(3).trim(),
+            currency_payment: stream.text(3),
 
             // Nominal value
             //
             // 15 pos N (12 + 3)
-            nominal_value: Number(stream.take(12 + 3).trim()) / 1_000,
+            nominal_value: stream.number(12, 3),
           }
 
         default:
@@ -1567,7 +867,7 @@ function parseCommunicationMovement(line: string, type: string) {
 
     // Structured
     case '1':
-      let structuredType = Number(stream.take(3))
+      let structuredType = stream.number(3)
       switch (structuredType) {
         // Payment with a structured format communication applying the ISO standard 11649: Structured
         // creditor reference to remittance information
@@ -1577,7 +877,7 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description:
               'Payment with a structured format communication applying the ISO standard 11649: Structured creditor reference to remittance information',
             // RF + 2 check digits + max. 21 characters
-            value: stream.take(2 + 2 + 21).trim(),
+            value: stream.text(2 + 2 + 21),
           }
 
         // Credit transfer or cash payment with structured format communication
@@ -1586,7 +886,7 @@ function parseCommunicationMovement(line: string, type: string) {
             type: structuredType,
             type_description:
               'Credit transfer or cash payment with structured format communication',
-            value: stream.take(10 + 2).trim(),
+            value: stream.text(10 + 2),
           }
 
         // Credit transfer or cash payment with reconstituted structured format communication
@@ -1595,7 +895,7 @@ function parseCommunicationMovement(line: string, type: string) {
             type: structuredType,
             type_description:
               'Credit transfer or cash payment with reconstituted structured format communication',
-            value: stream.take(10 + 2).trim(),
+            value: stream.text(10 + 2),
           }
 
         // Number (e.g. of the cheque, of the card, etc.)
@@ -1613,25 +913,25 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Original amount of the transaction',
 
             // Gross amount in the currency of the account
-            gross_amount_currency_account: Number(stream.take(12 + 3).trim()) / 1_000,
+            gross_amount_currency_account: stream.number(12, 3),
 
             // Gross amount in the original currency
-            gross_amount_original_currency: Number(stream.take(12 + 3).trim()) / 1_000,
+            gross_amount_original_currency: stream.number(12, 3),
 
             // Rate
-            rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            rate: stream.number(4, 8),
 
             // Currency (ISO currency code)
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Structured format communication
-            structured_format_communication: stream.take(12).trim(),
+            structured_format_communication: stream.text(12),
 
             // Country code of the principal (ISO country code)
-            country_code_principal: stream.take(2).trim(),
+            country_code_principal: stream.text(2),
 
             // Equivalent in EUR
-            equivalent_eur: Number(stream.take(12 + 3).trim()) / 1_000,
+            equivalent_eur: stream.number(12, 3),
           }
 
         // Method of calculation (VAT, withholding tax on income, commission, etc.)
@@ -1642,21 +942,21 @@ function parseCommunicationMovement(line: string, type: string) {
               'Method of calculation (VAT, withholding tax on income, commission, etc.)',
 
             // Equivalent in the currency of the account
-            equivalent_currency_account: Number(stream.take(12 + 3).trim()) / 1_000,
+            equivalent_currency_account: stream.number(12, 3),
 
             // Amount on which % in calculated
-            amount: Number(stream.take(12 + 3).trim()) / 1_000,
+            amount: stream.number(12, 3),
 
             // Percent
-            percent: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            percent: stream.number(4, 8),
 
             // Minimum
             // 1 = Minimum applicable
             // 0 = Minimum not applicable
-            minimum: stream.take(1).trim() === '1',
+            minimum: stream.text(1) === '1',
 
             // Equivalent in EUR
-            equivalent_eur: Number(stream.take(12 + 3).trim()) / 1_000,
+            equivalent_eur: stream.number(12, 3),
           }
 
         // Closing
@@ -1666,18 +966,18 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Closing',
 
             // Equivalent in the currency of the account
-            equivalent_currency_account: Number(stream.take(12 + 3).trim()) / 1_000,
+            equivalent_currency_account: stream.number(12, 3),
 
             // Interest rates, calculation basis
-            interest_rates_calculation_basis: Number(stream.take(15).trim()),
+            interest_rates_calculation_basis: stream.number(15),
 
             // Interest
-            interest: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            interest: stream.number(4, 8),
 
             // Period from ... to ... (DDMMYYDDMMYY)
             period: {
-              from: parseOptionalDate(stream.take(6).trim()),
-              to: parseOptionalDate(stream.take(6).trim()),
+              from: stream.date(6),
+              to: stream.date(6),
             },
           }
 
@@ -1695,41 +995,31 @@ function parseCommunicationMovement(line: string, type: string) {
             // 5 = TINA
             // 6 = Visa debit
             // 9 = Other
-            card_scheme: Number(stream.take(1).trim()),
+            card_scheme: stream.number(1),
             get card_scheme_description() {
-              return match(this.card_scheme, {
-                1: 'Bancontact/Mister Cash',
-                2: 'Maestro',
-                3: 'Private',
-                4: 'Debit Mastercard',
-                5: 'TINA',
-                6: 'Visa debit',
-                9: 'Other',
-
-                [__]: '<Unknown>',
-              })
+              return CARD_SCHEMES[this.card_scheme] ?? UNKNOWN
             },
 
             // POS number
-            pos_number: stream.take(6).trim(),
+            pos_number: stream.text(6),
 
             // Period number
-            period_number: stream.take(3).trim(),
+            period_number: stream.text(3),
 
             first_transaction: {
               // Sequence number of first transaction
-              sequence_number: stream.take(6).trim(),
+              sequence_number: stream.text(6),
 
               // Date of first transaction (DDMMYY)
-              date: parseOptionalDate(stream.take(6).trim()),
+              date: stream.date(6),
             },
 
             last_transaction: {
               // Sequence number of last transaction
-              sequence_number: stream.take(6).trim(),
+              sequence_number: stream.text(6),
 
               // Date of last transaction (DDMMYY)
-              date: parseOptionalDate(stream.take(6).trim()),
+              date: stream.date(6),
             },
 
             // Transaction type
@@ -1741,19 +1031,9 @@ function parseCommunicationMovement(line: string, type: string) {
             // 7 = Distribution sector
             // 8 = Teledata
             // 9 = Fuel
-            transaction_type: Number(stream.take(1).trim()),
+            transaction_type: stream.number(1),
             get transaction_type_description() {
-              return match(this.transaction_type, {
-                0: 'Cumulative',
-                1: 'Withdrawal',
-                2: 'Cumulative on network',
-                5: 'POS others',
-                7: 'Distribution sector',
-                8: 'Teledata',
-                9: 'Fuel',
-
-                [__]: '<Unknown>',
-              })
+              return POS_GLOBALISATION_TRANSACTION_TYPES[this.transaction_type] ?? UNKNOWN
             },
 
             // Identification of terminal
@@ -1761,14 +1041,8 @@ function parseCommunicationMovement(line: string, type: string) {
             // 16 = Name
             // 10 = Locality
             identification_terminal: {
-              name: stream
-                .take(16)
-                .trim()
-                .replace(/\s{2,}/g, ' '),
-              locality: stream
-                .take(10)
-                .trim()
-                .replace(/\s{2,}/g, ' '),
+              name: stream.text(16).replace(/\s{2,}/g, ' '),
+              locality: stream.text(10).replace(/\s{2,}/g, ' '),
             },
           }
 
@@ -1779,7 +1053,7 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'ATM/POS debit',
 
             // Masked PAN or card number
-            masked_pan: stream.take(16).trim(),
+            masked_pan: stream.text(16),
 
             // Card scheme
             //
@@ -1790,35 +1064,18 @@ function parseCommunicationMovement(line: string, type: string) {
             // 5 = TINA
             // 6 = Visa debit
             // 9 = Other
-            card_scheme: Number(stream.take(1).trim()),
+            card_scheme: stream.number(1),
             get card_scheme_description() {
-              return match(this.card_scheme, {
-                1: 'Bancontact/Mister Cash',
-                2: 'Maestro',
-                3: 'Private',
-                4: 'Debit Mastercard',
-                5: 'TINA',
-                6: 'Visa debit',
-                9: 'Other',
-
-                [__]: '<Unknown>',
-              })
+              return CARD_SCHEMES[this.card_scheme] ?? UNKNOWN
             },
 
             // Terminal number
-            terminal_number: Number(stream.take(6).trim()),
+            terminal_number: stream.number(6),
 
             // Sequence number of transaction
-            sequence_number: Number(stream.take(6).trim()),
+            sequence_number: stream.number(6),
 
-            date: parseOptionalDate(
-              stream
-                .take(
-                  6 + // Date of transaction (DDMMYY)
-                    4 // Hour of transaction (HHMM)
-                )
-                .trim()
-            ),
+            date: stream.date(6 + 4),
 
             // Transaction type
             //
@@ -1830,20 +1087,9 @@ function parseCommunicationMovement(line: string, type: string) {
             // 7 = Distribution sector
             // 8 = Teledata
             // 9 = Fuel
-            transaction_type: Number(stream.take(1).trim()),
+            transaction_type: stream.number(1),
             get transaction_type_description() {
-              return match(this.transaction_type, {
-                1: 'Withdrawal',
-                2: 'Proton loading',
-                3: 'Reimbursement Proton balance',
-                4: 'Reversal of purchases',
-                5: 'POS others',
-                7: 'Distribution sector',
-                8: 'Teledata',
-                9: 'Fuel',
-
-                [__]: '<Unknown>',
-              })
+              return ATM_POS_DEBIT_TRANSACTION_TYPES[this.transaction_type] ?? UNKNOWN
             },
 
             // Identification of terminal
@@ -1851,21 +1097,21 @@ function parseCommunicationMovement(line: string, type: string) {
             // 16 = Name
             // 10 = Town / city
             identification_terminal: {
-              name: stream.take(16).trim(),
-              city: stream.take(10).trim(),
+              name: stream.text(16),
+              city: stream.text(10),
             },
 
             // Original amount
-            original_amount: Number(stream.take(12 + 3).trim()) / 1_000,
+            original_amount: stream.number(12, 3),
 
             // Rate
-            rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            rate: stream.number(4, 8),
 
             // Currency
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Volume
-            volume: Number(stream.take(3 + 2).trim()) / 100,
+            volume: stream.number(3, 2),
 
             // Product code
             //
@@ -1881,28 +1127,13 @@ function parseCommunicationMovement(line: string, type: string) {
             // 11 = Premium 99+
             // 12 = Avgas
             // 16 = Other types
-            product_code: Number(stream.take(2).trim()),
+            product_code: stream.number(2),
             get product_code_description() {
-              return match(this.product_code, {
-                1: 'Premium with lead substitute',
-                2: 'Europremium',
-                3: 'Diesel',
-                4: 'LPG',
-                6: 'Premium plus 98 oct',
-                7: 'Regular unleaded',
-                8: 'Domestic fuel oil',
-                9: 'Lubricants',
-                10: 'Petrol',
-                11: 'Premium 99+',
-                12: 'Avgas',
-                16: 'Other types',
-
-                [__]: '<Unknown>',
-              })
+              return PRODUCT_CODES[this.product_code] ?? UNKNOWN
             },
 
             // Unit price
-            unit_price: Number(stream.take(2 + 3).trim()) / 1_000,
+            unit_price: stream.number(2, 3),
           }
 
         // POS credit - individual transaction
@@ -1920,38 +1151,21 @@ function parseCommunicationMovement(line: string, type: string) {
             // 5 = TINA
             // 6 = Visa debit
             // 9 = Other
-            card_scheme: Number(stream.take(1).trim()),
+            card_scheme: stream.number(1),
             get card_scheme_description() {
-              return match(this.card_scheme, {
-                1: 'Bancontact/Mister Cash',
-                2: 'Maestro',
-                3: 'Private',
-                4: 'Debit Mastercard',
-                5: 'TINA',
-                6: 'Visa debit',
-                9: 'Other',
-
-                [__]: '<Unknown>',
-              })
+              return CARD_SCHEMES[this.card_scheme] ?? UNKNOWN
             },
 
             // POS number
-            pos_number: stream.take(6).trim(),
+            pos_number: stream.text(6),
 
             // Period number
-            period_number: Number(stream.take(3).trim()),
+            period_number: stream.number(3),
 
             // Sequence number of transaction
-            sequence_number: Number(stream.take(6).trim()),
+            sequence_number: stream.number(6),
 
-            date: parseOptionalDate(
-              stream
-                .take(
-                  6 + // Date of transaction (DDMMYY)
-                    4 // Hour of transaction (HHMM)
-                )
-                .trim()
-            ),
+            date: stream.date(6 + 4),
 
             // Transaction type
             //
@@ -1960,27 +1174,19 @@ function parseCommunicationMovement(line: string, type: string) {
             // 7 = Distribution sector
             // 8 = Teledata
             // 9 = Fuel
-            transaction_type: Number(stream.take(1).trim()),
+            transaction_type: stream.number(1),
             get transaction_type_description() {
-              return match(this.transaction_type, {
-                1: 'Withdrawal',
-                5: 'POS others',
-                7: 'Distribution sector',
-                8: 'Teledata',
-                9: 'Fuel',
-
-                [__]: '<Unknown>',
-              })
+              return POS_CREDIT_TRANSACTION_TYPES[this.transaction_type] ?? UNKNOWN
             },
 
             // Identification of terminal (16 = Name, 10 = Town / city)
             identification_terminal: {
-              name: stream.take(16).trim(),
-              city: stream.take(10).trim(),
+              name: stream.text(16),
+              city: stream.text(10),
             },
 
             // Reference of the transaction
-            reference: stream.take(16).trim(),
+            reference: stream.text(16),
           }
 
         // Terminal cash deposit
@@ -1990,63 +1196,45 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Terminal cash deposit',
 
             // (Masked) PAN or card number
-            masked_pan: stream.take(16).trim(),
+            masked_pan: stream.text(16),
 
             // Card scheme
             //
             // 3 = Private
             // 9 = Other
-            card_scheme: Number(stream.take(1).trim()),
+            card_scheme: stream.number(1),
             get card_scheme_description() {
-              return match(this.card_scheme, {
-                3: 'Private',
-                9: 'Other',
-
-                [__]: '<Unknown>',
-              })
+              return CARD_SCHEMES[this.card_scheme] ?? UNKNOWN
             },
 
             // Terminal number
-            terminal_number: Number(stream.take(6).trim()),
+            terminal_number: stream.number(6),
 
             // Sequence number of transaction
-            sequence_number: Number(stream.take(6).trim()),
+            sequence_number: stream.number(6),
 
-            payment_day: parseOptionalDate(
-              stream
-                .take(
-                  6 + // Payment day (DDMMYY)
-                    4 // Hour of payment (HHMM)
-                )
-                .trim()
-            ),
+            payment_day: stream.date(6 + 4),
 
             // Validation date (DDMMYY)
-            validation_date: parseOptionalDate(stream.take(6).trim()),
+            validation_date: stream.date(6),
 
             // Sequence number of validation
-            sequence_number_validation: Number(stream.take(6).trim()),
+            sequence_number_validation: stream.number(6),
 
             // Original amount (given by the customer)
-            original_amount_customer: Number(stream.take(12 + 3).trim()) / 1_000,
+            original_amount_customer: stream.number(12, 3),
 
             // Conformity code or blank
-            conformity_code: stream.take(1).trim(),
+            conformity_code: stream.text(1),
 
             // Identification of terminal (16 = Name, 10 = Locality)
             identification_terminal: {
-              name: stream
-                .take(16)
-                .trim()
-                .replace(/\s{2,}/g, ' '),
-              locality: stream
-                .take(10)
-                .trim()
-                .replace(/\s{2,}/g, ' '),
+              name: stream.text(16).replace(/\s{2,}/g, ' '),
+              locality: stream.text(10).replace(/\s{2,}/g, ' '),
             },
 
             // Message (structured or free)
-            message: stream.take(12).trim(),
+            message: stream.text(12),
           }
 
         // Commercial bills
@@ -2056,28 +1244,28 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Commercial bills',
 
             // Amount of the bill
-            amount: Number(stream.take(12 + 3).trim()) / 1_000,
+            amount: stream.number(12, 3),
 
             // Maturity date of the bill (DDMMYY)
-            maturity_date: parseOptionalDate(stream.take(6).trim()),
+            maturity_date: stream.date(6),
 
             // Conventional Maturity date (Conventional maturity for periodic discounts)
-            conventional_maturity_date: parseOptionalDate(stream.take(6).trim()),
+            conventional_maturity_date: stream.date(6),
 
             // Date of issue of the bill (DDMMYY)
-            issue_date: parseOptionalDate(stream.take(6).trim()),
+            issue_date: stream.date(6),
 
             // Company number (0 + company number)
-            company_number: stream.take(1 + 10).trim(),
+            company_number: stream.text(1 + 10),
 
             // Currency (ISO currency code)
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Number of the bill
-            number: stream.skip(3).take(13).trim(),
+            number: stream.skip(3).text(13),
 
             // Exchange rate
-            exchange_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            exchange_rate: stream.number(4, 8),
           }
 
         // Bills - calculation of interest
@@ -2087,25 +1275,25 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Bills — calculation of interest',
 
             // Number of days
-            number_of_days: Number(stream.take(4).trim()),
+            number_of_days: stream.number(4),
 
             // Interest rate
-            interest_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            interest_rate: stream.number(4, 8),
 
             // Basic amount of the calculation
-            basic_amount: Number(stream.take(12 + 3).trim()) / 1_000,
+            basic_amount: stream.number(12, 3),
 
             // Minimum rate
             //
             // 1 = Minimum applicable
             // 2 = Minimum not applicable
-            minimum_rate: stream.take(1).trim() === '1',
+            minimum_rate: stream.text(1) === '1',
 
             // Number of the bill
-            number: stream.take(13).trim(),
+            number: stream.text(13),
 
             // Maturity date of the bill (DDMMYY)
-            maturity_date: parseOptionalDate(stream.take(6).trim()),
+            maturity_date: stream.date(6),
           }
 
         // Fees and commissions
@@ -2115,28 +1303,28 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Fees and commissions',
 
             // Starting date (DDMMYY)
-            starting_date: parseOptionalDate(stream.take(6).trim()),
+            starting_date: stream.date(6),
 
             // Maturity date (DDMMYY) if guarantee without fixed term: 999999
-            maturity_date: parseOptionalDate(stream.take(6).trim()),
+            maturity_date: stream.date(6),
 
             // Basic amount
-            basic_amount: Number(stream.take(12 + 3).trim()) / 1_000,
+            basic_amount: stream.number(12, 3),
 
             // Percentage
-            percentage: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            percentage: stream.number(4, 8),
 
             // Term in days
-            term_in_days: Number(stream.take(4).trim()),
+            term_in_days: stream.number(4),
 
             // Minimum rate
             //
             // 1 = Minimum applicable
             // 2 = Minimum not applicable
-            minimum_rate: stream.take(1).trim() === '1',
+            minimum_rate: stream.text(1) === '1',
 
             // Guarantee number (no. allocated by the bank)
-            guarantee_number: stream.take(13).trim(),
+            guarantee_number: stream.text(13),
           }
 
         // Number of the credit card
@@ -2146,7 +1334,7 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Number of the credit card',
 
             // Masked PAN or card number
-            masked_pan: stream.take(20).trim(),
+            masked_pan: stream.text(20),
 
             // Issuing institution
             //
@@ -2155,29 +1343,21 @@ function parseCommunicationMovement(line: string, type: string) {
             // 3 = American Express
             // 4 = Diners Club
             // 9 = Other
-            issuing_institution: Number(stream.take(1).trim()),
+            issuing_institution: stream.number(1),
             get issuing_institution_description() {
-              return match(this.issuing_institution, {
-                1: 'Mastercard',
-                2: 'Visa',
-                3: 'American Express',
-                4: 'Diners Club',
-                9: 'Other',
-
-                [__]: '<Unknown>',
-              })
+              return ISSUING_INSTITUTIONS[this.issuing_institution] ?? UNKNOWN
             },
 
             // Invoice number (is used when the credit card issuer allocates a sequence number to
             // the invoices)
-            invoice_number: stream.take(12).trim(),
+            invoice_number: stream.text(12),
 
             // Identification number (is used for credit card issuers who centralize the information
             // on the card(s) under the client identification number)
-            identification_number: stream.take(15).trim(),
+            identification_number: stream.text(15),
 
             // Date
-            date: parseOptionalDate(stream.take(6).trim()),
+            date: stream.date(6),
           }
 
         // Credit
@@ -2187,34 +1367,34 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Credit',
 
             // Account number of the credit
-            account_number: stream.take(12).trim(),
+            account_number: stream.text(12),
 
             // Extension zone of account number of the credit
-            extension_zone_account_number: stream.take(15).trim(),
+            extension_zone_account_number: stream.text(15),
 
             // Old balance of the credit
-            old_balance: Number(stream.take(12 + 3).trim()) / 1_000,
+            old_balance: stream.number(12, 3),
 
             // New balance of the credit
-            new_balance: Number(stream.take(12 + 3).trim()) / 1_000,
+            new_balance: stream.number(12, 3),
 
             // Amount (equivalent in foreign currency)
-            amount: Number(stream.take(12 + 3).trim()) / 1_000,
+            amount: stream.number(12, 3),
 
             // Currency (ISO currency code)
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Starting date (DDMMYY)
-            start_date: parseOptionalDate(stream.take(6).trim()),
+            start_date: stream.date(6),
 
             // End date (DDMMYY)
-            end_date: parseOptionalDate(stream.take(6).trim()),
+            end_date: stream.date(6),
 
             // Nominal interest rate or rate of charge
-            nominal_interest_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            nominal_interest_rate: stream.number(4, 8),
 
             // Reference of transaction on credit account
-            reference: stream.take(13).trim(),
+            reference: stream.text(13),
           }
 
         // Term investments
@@ -2224,31 +1404,31 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'Term investments',
 
             // Deposit number
-            deposit_number: stream.take(15).trim(),
+            deposit_number: stream.text(15),
 
             // Deposit amount
-            deposit_amount: Number(stream.take(12 + 3).trim()) / 1_000,
+            deposit_amount: stream.number(12, 3),
 
             // Equivalent in the currency of the account
-            equivalent_currency_account: Number(stream.take(12 + 3).trim()) / 1_000,
+            equivalent_currency_account: stream.number(12, 3),
 
             // Starting date (DDMMYY)
-            start_date: parseOptionalDate(stream.take(6).trim()),
+            start_date: stream.date(6),
 
             // End date (DDMMYY)
-            end_date: parseOptionalDate(stream.take(6).trim()),
+            end_date: stream.date(6),
 
             // Interest rate
-            interest_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            interest_rate: stream.number(4, 8),
 
             // Amount of interest
-            amount_of_interest: stream.take(15).trim(),
+            amount_of_interest: stream.text(15),
 
             // Currency (ISO currency code)
-            currency: stream.take(3).trim(),
+            currency: stream.text(3),
 
             // Rate
-            rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
+            rate: stream.number(4, 8),
           }
 
         // European direct debit (SEPA)
@@ -2258,7 +1438,7 @@ function parseCommunicationMovement(line: string, type: string) {
             type_description: 'European direct debit (SEPA)',
 
             // Settlement date (DDMMYY)
-            settlement_date: parseOptionalDate(stream.take(6).trim()),
+            settlement_date: stream.date(6),
 
             // Type direct debit
             //
@@ -2267,17 +1447,9 @@ function parseCommunicationMovement(line: string, type: string) {
             // 2 = One-off
             // 3 = 1st (Recurrent)
             // 4 = Last (Recurrent)
-            type_direct_debit: Number(stream.take(1).trim()),
+            type_direct_debit: stream.number(1),
             get type_direct_debit_description() {
-              return match(this.type_direct_debit, {
-                0: 'Unspecified',
-                1: 'Recurrent',
-                2: 'One-off',
-                3: '1st (Recurrent)',
-                4: 'Last (Recurrent)',
-
-                [__]: '<Unknown>',
-              })
+              return DIRECT_DEBIT_TYPES[this.type_direct_debit] ?? UNKNOWN
             },
 
             // Direct debit scheme
@@ -2285,15 +1457,9 @@ function parseCommunicationMovement(line: string, type: string) {
             // 0 = Unspecified
             // 1 = SEPA core
             // 2 = SEPA B2B
-            direct_debit_scheme: Number(stream.take(1).trim()),
+            direct_debit_scheme: stream.number(1),
             get direct_debit_scheme_description() {
-              return match(this.direct_debit_scheme, {
-                0: 'Unspecified',
-                1: 'SEPA core',
-                2: 'SEPA B2B',
-
-                [__]: '<Unknown>',
-              })
+              return DIRECT_DEBIT_SCHEMES[this.direct_debit_scheme] ?? UNKNOWN
             },
 
             // Paid or reason for refused payment
@@ -2303,27 +1469,21 @@ function parseCommunicationMovement(line: string, type: string) {
             // 2 = Reason not specified
             // 3 = Debtor disagrees
             // 4 = Debtor's account problem
-            paid_or_reason_for_refused_payment: Number(stream.take(1).trim()),
+            paid_or_reason_for_refused_payment: stream.number(1),
             get paid_or_reason_for_refused_payment_description() {
-              return match(this.paid_or_reason_for_refused_payment, {
-                0: 'Paid',
-                1: 'Technical problem',
-                2: 'Reason not specified',
-                3: 'Debtor disagrees',
-                4: "Debtor's account problem",
-
-                [__]: '<Unknown>',
-              })
+              return (
+                DIRECT_DEBIT_PAYMENT_REASONS[this.paid_or_reason_for_refused_payment] ?? UNKNOWN
+              )
             },
 
             // Creditor's identification code
-            creditor_identification_code: stream.take(35).trim(),
+            creditor_identification_code: stream.text(35),
 
             // Mandate reference
-            mandate_reference: stream.take(35).trim(),
+            mandate_reference: stream.text(35),
 
             // Communication
-            communication: stream.take(62).trim(),
+            communication: stream.text(62),
 
             // Type of R transaction
             //
@@ -2333,22 +1493,13 @@ function parseCommunicationMovement(line: string, type: string) {
             // 3 = Refund
             // 4 = Reversal
             // 5 = Cancellation
-            type_of_r_transaction: Number(stream.take(1).trim()),
+            type_of_r_transaction: stream.number(1),
             get type_of_r_transaction_description() {
-              return match(this.type_of_r_transaction, {
-                0: 'Paid',
-                1: 'Reject',
-                2: 'Return',
-                3: 'Refund',
-                4: 'Reversal',
-                5: 'Cancellation',
-
-                [__]: '<Unknown>',
-              })
+              return R_TRANSACTION_TYPES[this.type_of_r_transaction] ?? UNKNOWN
             },
 
             // Reason
-            reason: stream.take(4).trim(),
+            reason: stream.text(4),
           }
 
         default:
@@ -2357,6 +1508,23 @@ function parseCommunicationMovement(line: string, type: string) {
 
     default:
       throw new Error('Unknown movement communication type')
+  }
+}
+
+// 0 = credit
+// 1 = debit
+function parseSignedAmount(digits: string, sign: string) {
+  switch (sign) {
+    case '0': {
+      return Number(digits) / 1_000
+    }
+    case '1': {
+      // Not `-Number(digits)`, because that results in `-0` when there is no amount
+      return (0 - Number(digits)) / 1_000
+    }
+    default: {
+      throw new Error(`Unknown sign: "${sign}"`)
+    }
   }
 }
 
@@ -2377,7 +1545,7 @@ function parseDate(input: string) {
       let month = stream.take(2)
       let year = stream.take(2)
 
-      return new Date(`${(new Date().getFullYear() / 100) | 0}${year}-${month}-${day}`)
+      return new Date(`${CENTURY}${year}-${month}-${day}`)
     }
 
     // DDMMYYYY
@@ -2398,9 +1566,7 @@ function parseDate(input: string) {
       let minute = stream.take(2)
 
       // Explicitly in UTC, because the date-only formats above are parsed as UTC as well
-      return new Date(
-        `${(new Date().getFullYear() / 100) | 0}${year}-${month}-${day}T${hour}:${minute}:00Z`
-      )
+      return new Date(`${CENTURY}${year}-${month}-${day}T${hour}:${minute}:00Z`)
     }
 
     default:
@@ -2408,10 +1574,704 @@ function parseDate(input: string) {
   }
 }
 
-const Sign = {
-  Credit: '0',
-  Debit: '1',
-} as const
+// Reads consecutive zones of a fixed length
+class StringStream {
+  private position = 0
+  private input: string
 
-let Duplicate = 'D'
-let UnknownDate = '000000'
+  constructor(input: string) {
+    this.input = input
+  }
+
+  skip(length: number) {
+    this.position += length
+    return this
+  }
+
+  take(length: number) {
+    return this.input.slice(this.position, (this.position += length))
+  }
+
+  // Alphanumeric zone, padded with blanks
+  text(length: number) {
+    return this.take(length).trim()
+  }
+
+  // Numeric zone, optionally with decimals. An unused zone is `0`.
+  //
+  // E.g.: `15 pos N (12 + 3)` in the specification is `number(12, 3)`
+  number(integers: number, decimals = 0) {
+    return Number(this.take(integers + decimals)) / 10 ** decimals
+  }
+
+  // Date zone, optionally with a time. An unused zone is `null`.
+  date(length: number) {
+    return parseOptionalDate(this.text(length))
+  }
+}
+
+const CENTURY = Math.floor(new Date().getFullYear() / 100)
+
+const UNKNOWN = '<Unknown>'
+
+const FAMILIES: Record<string, string> = {
+  '01': 'Domestic or local SEPA credit transfers',
+  '41': 'International credit transfers - non-SEPA credit transfers',
+  '02': 'Instant SEPA credit transfer',
+  '03': 'Cheques',
+  '43': 'Foreign cheques',
+  '04': 'Cards',
+  '05': 'Direct debit',
+  '07': 'Domestic commercial paper',
+  '47': 'Foreign commercial paper',
+  '09': 'Counter transactions',
+  '11': 'Securities',
+  '13': 'Credit',
+  '30': 'Various transactions',
+  '35': 'Closing (periodical settlements for interest, costs, ...)',
+  '80': 'Separately charged costs and provisions',
+}
+
+const TRANSACTIONS: Record<string, Record<string, string>> = {
+  // Domestic or local SEPA credit transfers
+  '01': {
+    // Debit transactions
+    '01': 'Individual transfer order',
+    '02': 'Individual transfer order initiated by the bank',
+    '03': 'Standing order',
+    '05': 'Payment of wages, etc.',
+    '07': 'Collective transfer',
+    '13': 'Transfer from your account',
+    '17': 'Financial centralisation',
+    '37': 'Costs',
+    '39': 'Your issue circular cheque',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Transfer in your favour',
+    '51': 'Transfer in your favour – initiated by the bank',
+    '52': 'Payment in your favour',
+    '54': 'Unexecutable transfer order',
+    '60': 'Non-presented circular cheque',
+    '62': 'Unpaid postal order',
+    '64': 'Transfer to your account',
+    '66': 'Financial centralization',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Instant SEPA credit transfer
+  '02': {
+    // Debit transactions
+    '01': 'Individual transfer order',
+    '02': 'Individual transfer order initiated by the bank',
+    '03': 'Standing order',
+    '05': 'Payment of wages, etc.',
+    '07': 'Collective transfer',
+    '13': 'Transfer from your account',
+    '17': 'Financial centralisation',
+    '37': 'Costs',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Transfer in your favour',
+    '51': 'Transfer in your favour – initiated by the bank',
+    '52': 'Payment in your favour',
+    '54': 'Unexecutable transfer order',
+    '64': 'Transfer to your account',
+    '66': 'Financial centralization',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Cheques
+  '03': {
+    // Debit transactions
+    '01': 'Payment of your cheque',
+    '05': 'Payment of voucher',
+    '09': 'Unpaid voucher',
+    '11': 'Department store cheque',
+    '15': 'Your purchase bank cheque',
+    '17': 'Your certified cheque',
+    '37': 'Cheque-related costs',
+    '38': 'Provisionally unpaid',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '52': 'First credit of cheques, vouchers, luncheon vouchers, postal orders, credit under usual reserve',
+    '58': 'Remittance of cheques, vouchers, etc. credit after collection',
+    '60': 'Reversal of voucher',
+    '62': 'Reversal of cheque',
+    '63': 'Second credit of unpaid cheque',
+    '66': 'Remittance of cheque by your branch - credit under usual reserve',
+    '87': 'Reimbursement of cheque-related costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Cards
+  '04': {
+    // Debit transactions
+    '01': 'Loading a GSM card',
+    '02': 'Payment by means of a payment card within the Eurozone',
+    '03': 'Settlement credit cards',
+    '04': 'Cash withdrawal from an ATM',
+    '05': 'Loading Proton',
+    '06': 'Payment with tank card',
+    '07': 'Payment by GSM',
+    '08': 'Payment by means of a payment card outside the Eurozone',
+    '09': 'Upload of prepaid card',
+    '10': 'Correction for prepaid card',
+    '37': 'Costs',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Credit after a payment at a terminal',
+    '51': 'Unloading Proton',
+    '52': 'Loading GSM cards',
+    '53': 'Cash deposit at an ATM',
+    '54': 'Download of prepaid card',
+    '55': 'Income from payments by GSM',
+    '56': 'Correction for prepaid card',
+    '68': 'Credit after Proton payments',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Direct debit
+  '05': {
+    // Debit transactions
+    '01': 'Payment',
+    '03': 'Unpaid debt',
+    '05': 'Reimbursement',
+    '37': 'Costs',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Credit after collection',
+    '52': 'Credit under usual reserve',
+    '54': 'Reimbursement',
+    '56': 'Unexecutable reimbursement',
+    '58': 'Reversal',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Domestic commercial paper
+  '07': {
+    // Debit transactions
+    '01': 'Payment commercial paper',
+    '05': 'Commercial paper claimed back',
+    '06': 'Extension of maturity date',
+    '07': 'Unpaid commercial paper',
+    '08': 'Payment in advance',
+    '09': "Agio on supplier's bill",
+    '37': 'Costs related to commercial paper',
+    '39': 'Return of an irregular bill of exchange',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Remittance of commercial paper - credit after collection',
+    '52': 'Remittance of commercial paper - credit under usual reserve',
+    '54': 'Remittance of commercial paper - for discount',
+    '56': "Remittance of supplier's bill with guarantee",
+    '58': "Remittance of supplier's bill without guarantee",
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Counter transactions
+  '09': {
+    // Debit transactions
+    '01': 'Cash withdrawal',
+    '05': 'Purchase of foreign bank notes',
+    '07': 'Purchase of gold/pieces',
+    '09': 'Purchase of petrol coupons',
+    '13': 'Cash withdrawal by your branch or agents',
+    '17': 'Purchase of fiscal stamps',
+    '19': 'Difference in payment',
+    '25': "Purchase of traveller's cheque",
+    '37': 'Costs',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Cash payment',
+    '52': 'Payment night safe',
+    '58': 'Payment by your branch/agents',
+    '60': 'Sale of foreign bank notes',
+    '62': 'Sale of gold/pieces under usual reserve',
+    '68': 'Difference in payment',
+    '70': "Sale of traveller's cheque",
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Securities
+  '11': {
+    // Debit transactions
+    '01': 'Purchase of securities',
+    '02': 'Tenders',
+    '03': 'Subscription to securities',
+    '04': 'Issues',
+    '05': 'Partial payment subscription',
+    '06': 'Share option plan – exercising an option',
+    '09': 'Settlement of securities',
+    '11': 'Payable coupons/repayable securities',
+    '13': 'Your repurchase of issue',
+    '15': 'Interim interest on subscription',
+    '17': 'Management fee',
+    '19': 'Regularisation costs',
+    '37': 'Costs',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Sale of securities',
+    '51': 'Tender',
+    '52': 'Payment of coupons from a deposit or settlement of coupons delivered over the counter - credit under usual reserve',
+    '58': 'Repayable securities from a deposit or delivered at the counter - credit under usual reserve',
+    '62': 'Interim interest on subscription',
+    '64': 'Your issue',
+    '66': 'Retrocession of issue commission',
+    '68': 'Compensation for missing coupon',
+    '70': 'Settlement of securities',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Credits
+  '13': {
+    // Debit transactions
+    '01': 'Short-term loan',
+    '02': 'Long-term loan',
+    '05': 'Settlement of fixed advance',
+    '07': 'Your repayment instalment',
+    '11': 'Your repayment mortgage loan',
+    '13': 'Settlement of bank acceptances',
+    '15': 'Your repayment hire-purchase and similar claims',
+    '19': 'Documentary import credits',
+    '21': 'Other credit applications',
+    '37': 'Credit-related costs',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+
+    '50': 'Settlement of instalment credit',
+    '54': 'Fixed advance – capital and interest',
+    '55': 'Fixed advance – interest only',
+    '56': 'Subsidy',
+    '60': 'Settlement of mortgage loan',
+    '62': 'Term loan',
+    '68': 'Documentary export credits',
+    '70': 'Settlement of discount bank acceptance',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Miscellaneous transactions
+  '30': {
+    // Debit transactions
+    '01': 'Spot purchase of foreign exchange',
+    '03': 'Forward purchase of foreign exchange',
+    '05': 'Capital and/or interest term investment',
+    '33': 'Value (date) correction',
+    '37': 'Costs',
+    '39': 'Undefined transaction',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Spot sale of foreign exchange',
+    '52': 'Forward sale of foreign exchange',
+    '54': 'Capital and/or interest term investment',
+    '55': 'Interest term investment',
+    '83': 'Value (date) correction',
+    '87': 'Reimbursement of costs',
+    '89': 'Undefined transaction',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Closing (e.g.: periodical settlements for interest, costs, ...)
+  '35': {
+    // Debit transactions
+    '01': 'Closing',
+    '37': 'Costs',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Closing',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Foreign/non-SEPA credit transfers
+  '41': {
+    // Debit transactions
+    '01': 'Transfer',
+    '03': 'Standing order',
+    '05': 'Collective payments of wages',
+    '07': 'Collective transfers',
+    '13': 'Transfer from your account',
+    '17': 'Financial centralisation (debit)',
+    '37': 'Costs relating to outgoing foreign transfers and non-SEPA transfers',
+    '38': 'Costs relating to incoming foreign and non-SEPA transfers',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Transfer',
+    '64': 'Transfer to your account',
+    '66': 'Financial centralisation (credit)',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Foreign cheques
+  '43': {
+    // Debit transactions
+    '01': 'Payment of a foreign cheque',
+    '07': 'Unpaid foreign cheque',
+    '15': 'Purchase of an international bank cheque',
+    '37': 'Costs relating to payment of foreign cheques',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '52': 'Remittance of foreign cheque credit under usual reserve',
+    '58': 'Remittance of foreign cheque credit after collection',
+    '62': 'Reversal of cheques',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Foreign commercial paper
+  '47': {
+    // Debit transactions
+    '01': 'Payment of foreign bill',
+    '05': 'Bill claimed back',
+    '06': 'Extension',
+    '07': 'Unpaid foreign bill',
+    '11': 'Payment documents abroad',
+    '13': "Discount foreign supplier's bills",
+    '14': 'Warrant fallen due',
+    '37': 'Costs relating to the payment of a foreign bill',
+    // 40 to 48: Codes proper to each bank
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '50': 'Remittance of foreign bill credit after collection',
+    '52': 'Remittance of foreign bill credit under usual reserve',
+    '54': 'Discount abroad',
+    '56': "Remittance of guaranteed foreign supplier's bill",
+    '58': "Remittance of foreign supplier's bill without guarantee",
+    '60': 'Remittance of documents abroad - credit under usual reserve',
+    '62': 'Remittance of documents abroad - credit after collection',
+    '64': 'Warrant',
+    '87': 'Reimbursement of costs',
+    // 90 to 98: Codes proper to each bank
+    '99': 'Cancellation or correction',
+  },
+
+  // Fees and commissions charged separately
+  '80': {
+    // Debit transactions
+    '02': 'Costs relating to electronic output',
+    '04': 'Costs for holding a documentary cash credit',
+    '06': 'Damage relating to bills and cheques',
+    '07': 'Insurance costs',
+    '08': 'Registering compensation for savings accounts',
+    '09': 'Postage',
+    '10': 'Purchase of Smartcard',
+    '11': 'Costs for the safe custody of correspondence',
+    '12': 'Costs for opening a bank guarantee',
+    '13': 'Renting of safes',
+    '14': 'Handling costs instalment credit',
+    '15': 'Night safe',
+    '16': 'Bank confirmation to revisor or accountant',
+    '17': 'Charge for safe custody',
+    '18': 'Trade information',
+    '19': 'Special charge for safe custody',
+    '20': 'Drawing up a certificate',
+    '21': 'Pay-packet charges',
+    '22': 'Management/custody',
+    '23': 'Research costs',
+    '24': 'Participation in and management of interest refund system',
+    '25': 'Renting of direct debit box',
+    '26': 'Travel insurance premium',
+    '27': 'Subscription fee',
+    '29': 'Information charges',
+    '31': 'Writ service fee',
+    '33': 'Miscellaneous fees and commissions',
+    '35': 'Costs',
+    '37': 'Access right to database',
+    '39': 'Surety fee',
+    '41': 'Research costs',
+    '43': 'Printing of forms',
+    '45': 'Documentary credit charges',
+    '47': 'Charging fees for transactions',
+    '49': 'Cancellation or correction',
+
+    // Credit transactions
+    '99': 'Cancellation or correction',
+  },
+}
+
+const CATEGORIES: Record<string, string> = {
+  '000': 'Net amount',
+  '001': 'Interest received',
+  '002': 'Interest paid',
+  '003': 'Credit commission',
+  '004': 'Postage',
+  '005': 'Renting of letterbox',
+  '006': 'Various fees/commissions',
+  '007': 'Access right to database',
+  '008': 'Information charges',
+  '009': 'Travelling expenses',
+  '010': 'Writ service fee',
+  '011': 'VAT',
+  '012': 'Exchange commission',
+  '013': 'Payment commission',
+  '014': 'Collection commission',
+  '015': 'Correspondent charges',
+  '016': 'Negative interest',
+  '017': 'Research costs',
+  '018': 'Tental guarantee charges',
+  '019': 'Tax on physical delivery',
+  '020': 'Costs of physical delivery',
+  '021': 'Costs for drawing up a bank cheque',
+  '022': 'Priority costs',
+  '023': 'Exercising fee',
+  '024': 'Growth premium',
+  '025': 'Individual entry for exchange charges',
+  '026': 'Handling commission',
+  '027': 'Charges for unpaid bills',
+  '028': 'Fidelity premium',
+  '029': 'Protest charges',
+  '030': 'Account insurance',
+  '031': 'Charges foreign cheque',
+  '032': 'Drawing up a circular cheque',
+  '033': 'Charges for a foreign bill',
+  '034': 'Reinvestment fee',
+  '035': 'Charges foreign documentary bill',
+  '036': 'Costs relating to a refused cheque',
+  '037': 'Commission for handling charges',
+  '039': 'Telecommunications',
+  '041': 'Credit card costs',
+  '042': 'Payment card costs',
+  '043': 'Insurance costs',
+  '045': 'Handling costs',
+  '047': 'Charges extension bill',
+  '049': 'Fiscal stamps/stamp duty',
+  '050': 'Capital term investment',
+  '051': 'Withholding tax',
+  '052': '',
+  '053': 'Printing of forms',
+  '055': 'Repayment loan or credit capital',
+  '057': 'Interest subsidy',
+  '058': 'Capital premium',
+  '059': 'Default interest',
+  '061': 'Charging fees for transactions',
+  '063': 'Rounding differences',
+  '065': 'Interest payment advice',
+  '066': 'Fixed loan advance – reimbursement',
+  '067': 'Fixed loan advance - extension',
+  '068': 'Countervalue of an entry',
+  '069': 'Forward arbitrage contracts: sum to be supplied by customer',
+  '070': 'Forward arbitrage contracts: sum to be supplied by bank',
+  '071': 'Fixed loan advance - availability',
+  '072': 'Countervalue of commission to third party',
+  '073': 'Costs of ATM abroad',
+  '074': 'Mailing costs',
+  '100': 'Gross amount',
+  '200': 'Overall documentary credit charges',
+  '201': 'Advice notice commission',
+  '202': ['Advising commission', 'Additional advising commission'].join('\n'),
+  '203': [
+    'Confirmation fee',
+    'Additional confirmation fee',
+    'Commitment fee',
+    'Flat fee',
+    'Confirmation reservation commission',
+    'Additional reservation commission',
+  ].join('\n'),
+  '204': 'Amendment fee',
+  '205': [
+    'Documentary payment commission',
+    'Document commission',
+    'Drawdown fee',
+    'Negotiation fee',
+  ].join('\n'),
+  '206': 'Surety fee/payment under reserve',
+  '207': 'Non-conformity fee',
+  '208': 'Commitment fee deferred payment',
+  '209': 'Transfer commission',
+  '210': 'Commitment fee',
+  '211': ['Credit arrangement fee', 'Additional credit arrangement fee'].join('\n'),
+  '212': 'Warehousing fee',
+  '213': 'Financing fee',
+  '214': 'Issue commission (delivery order)',
+  '400': 'Acceptance fee',
+  '401': 'Visa charges',
+  '402': 'Certification costs',
+  '403': 'Minimum discount rate',
+  '404': 'Discount commission',
+  '405': 'Bill guarantee commission',
+  '406': 'Collection charges',
+  '407': 'Costs Article 45',
+  '408': 'Cover commission',
+  '409': 'Safe deposit charges',
+  '410': 'Reclamation charges',
+  '411': 'Fixed collection charge',
+  '412': 'Advice of expiry charges',
+  '413': 'Acceptance charges',
+  '414': 'Regularisation charges',
+  '415': 'Surety fee',
+  '416': 'Charges for the deposit of security',
+  '418': 'Endorsement commission',
+  '419': 'Bank service fee',
+  '420': 'Retention charges',
+  '425': "Foreign broker's commission",
+  '426': "Belgian broker's commission",
+  '427': 'Belgian Stock Exchange tax',
+  '428': 'Interest accrued',
+  '429': 'Foreign Stock Exchange tax',
+  '430': 'Recovery of foreign tax',
+  '431': 'Delivery of a copy',
+  '435': 'Tax on physical securities',
+  '436': 'Supplementary tax',
+  '437': 'Speculation tax',
+  '438': 'Securities account tax',
+
+  // Categories 700 to 999 proper to each bank
+}
+
+const SECURITIES_CODE_TYPES: Record<string, string> = {
+  '01': 'SVM',
+  '02': 'ISIN (ISO)',
+  '04': 'Telekurs (Switz.)',
+  '05': 'Cedol (London)',
+  '06': 'Cedel (Luxemburg)',
+  '07': 'Euroclear',
+  '08': 'Wertpapier (Germany)',
+  '09': 'EOE (European Options Exchange)',
+  '99': 'Internal code',
+}
+
+const CARD_SCHEMES: Record<string, string> = {
+  1: 'Bancontact/Mister Cash',
+  2: 'Maestro',
+  3: 'Private',
+  4: 'Debit Mastercard',
+  5: 'TINA',
+  6: 'Visa debit',
+  9: 'Other',
+}
+
+const POS_GLOBALISATION_TRANSACTION_TYPES: Record<string, string> = {
+  0: 'Cumulative',
+  1: 'Withdrawal',
+  2: 'Cumulative on network',
+  5: 'POS others',
+  7: 'Distribution sector',
+  8: 'Teledata',
+  9: 'Fuel',
+}
+
+const ATM_POS_DEBIT_TRANSACTION_TYPES: Record<string, string> = {
+  1: 'Withdrawal',
+  2: 'Proton loading',
+  3: 'Reimbursement Proton balance',
+  4: 'Reversal of purchases',
+  5: 'POS others',
+  7: 'Distribution sector',
+  8: 'Teledata',
+  9: 'Fuel',
+}
+
+const PRODUCT_CODES: Record<string, string> = {
+  1: 'Premium with lead substitute',
+  2: 'Europremium',
+  3: 'Diesel',
+  4: 'LPG',
+  6: 'Premium plus 98 oct',
+  7: 'Regular unleaded',
+  8: 'Domestic fuel oil',
+  9: 'Lubricants',
+  10: 'Petrol',
+  11: 'Premium 99+',
+  12: 'Avgas',
+  16: 'Other types',
+}
+
+const POS_CREDIT_TRANSACTION_TYPES: Record<string, string> = {
+  1: 'Withdrawal',
+  5: 'POS others',
+  7: 'Distribution sector',
+  8: 'Teledata',
+  9: 'Fuel',
+}
+
+const ISSUING_INSTITUTIONS: Record<string, string> = {
+  1: 'Mastercard',
+  2: 'Visa',
+  3: 'American Express',
+  4: 'Diners Club',
+  9: 'Other',
+}
+
+const DIRECT_DEBIT_TYPES: Record<string, string> = {
+  0: 'Unspecified',
+  1: 'Recurrent',
+  2: 'One-off',
+  3: '1st (Recurrent)',
+  4: 'Last (Recurrent)',
+}
+
+const DIRECT_DEBIT_SCHEMES: Record<string, string> = {
+  0: 'Unspecified',
+  1: 'SEPA core',
+  2: 'SEPA B2B',
+}
+
+const DIRECT_DEBIT_PAYMENT_REASONS: Record<string, string> = {
+  0: 'Paid',
+  1: 'Technical problem',
+  2: 'Reason not specified',
+  3: 'Debtor disagrees',
+  4: "Debtor's account problem",
+}
+
+const R_TRANSACTION_TYPES: Record<string, string> = {
+  0: 'Paid',
+  1: 'Reject',
+  2: 'Return',
+  3: 'Refund',
+  4: 'Reversal',
+  5: 'Cancellation',
+}
+
+const COUPON_TYPES: Record<string, string> = {
+  '1': 'dividend',
+  '2': 'interest',
+}
