@@ -2,11 +2,12 @@
   "name": "coda-parser",
   "version": "0.0.3",
   "description": "Parse .cod files",
+  "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/index.d.mts",
-      "require": "./dist/index.mjs",
-      "import": "./dist/index.mjs"
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "import": "./dist/index.js"
     }
   },
   "files": [
@@ -16,7 +17,8 @@
     "test": "vitest run",
     "tdd": "vitest watch",
     "format": "prettier . --write",
-    "build": "tsup ./src/index.ts --format esm --clean --minify --dts"
+    "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --format esm --minify && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
   },
   "prettier": {
     "printWidth": 100,
@@ -31,9 +33,28 @@
   "author": "Robin Malfait",
   "license": "MIT",
   "devDependencies": {
-    "prettier": "^3.2.5",
-    "tsup": "^8.0.2",
-    "typescript": "^5.4.2",
-    "vitest": "^0.34.6"
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.30.1",
+      "onFail": "download"
+    },
+    "runtime": [
+      {
+        "name": "node",
+        "version": "26.15.1",
+        "onFail": "download"
+      },
+      {
+        "name": "bun",
+        "version": "1.5.0",
+        "onFail": "download"
+      }
+    ]
   }
 }
