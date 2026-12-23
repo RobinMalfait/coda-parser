@@ -24,6 +24,15 @@ for (let statement of parse(contents)) {
 }
 ```
 
+### Browser
+
+There are no dependencies on Node, so this works in the browser as well:
+
+```ts
+let [file] = input.files
+let statements = parse(await file.text())
+```
+
 ### Amounts
 
 Amounts are whole numbers in thousandths, because CODA uses 3 decimals. This way you can add and compare them without rounding errors. Divide by 1000 to display them:

@@ -1,6 +1,9 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    // Only JavaScript itself, no Node or DOM APIs, such that the parser works everywhere
+    "lib": ["ESNext"],
+    "types": [],
     "rootDir": "src",
     "outDir": "dist",
     "declaration": true,
