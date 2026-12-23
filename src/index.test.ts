@@ -83,7 +83,7 @@ it('should parse the old balance (#1)', () => {
         "type": 0,
         "type_description": "Belgian account number",
       },
-      "balance": 4004.1,
+      "balance": 4004100,
       "coda_sequence_number": "255",
       "date": 2014-12-24T00:00:00.000Z,
       "sequence_number": "155",
@@ -108,7 +108,7 @@ it('should parse the old balance (#2)', () => {
         "type": 3,
         "type_description": "IBAN of the foreign account number",
       },
-      "balance": 4004.1,
+      "balance": 4004100,
       "coda_sequence_number": "255",
       "date": 2014-12-24T00:00:00.000Z,
       "sequence_number": "155",
@@ -337,13 +337,13 @@ it('should nest details in the movement they belong to', () => {
 
   expect(movements).toMatchObject([
     {
-      amount: 100,
+      amount: 100000,
       details: [
-        { amount: 60, details: [{ amount: 50 }, { amount: 10 }] },
-        { amount: 40, details: [] },
+        { amount: 60000, details: [{ amount: 50000 }, { amount: 10000 }] },
+        { amount: 40000, details: [] },
       ],
     },
-    { amount: 5, details: [] },
+    { amount: 5000, details: [] },
   ])
 })
 
@@ -388,7 +388,7 @@ it('should parse an empty file', () => {
   let [result] = parse([lines[0], lines[1], lines[3]].join('\n'))
 
   expect(result.movements).toEqual([])
-  expect(result.balance.old.balance).toBe(4004.1)
+  expect(result.balance.old.balance).toBe(4004100)
   expect(result.balance.new).toBe(null)
 })
 
@@ -427,7 +427,7 @@ it('should parse the new balance', () => {
     )[0].balance.new
   ).toMatchInlineSnapshot(`
     {
-      "balance": -500012.1,
+      "balance": -500012100,
       "date": 2015-05-12T00:00:00.000Z,
       "sequence_number": "225",
     }
@@ -444,7 +444,7 @@ it('should parse movement 2.1', () => {
   ).toMatchInlineSnapshot(`
     [
       {
-        "amount": 1767.82,
+        "amount": 1767820,
         "bic": "",
         "category_purpose": "",
         "communication": {
@@ -485,6 +485,22 @@ it('should parse movement 2.1', () => {
   `)
 })
 
+it('should be possible to add amounts without rounding errors', () => {
+  // As decimals, 0.1 + 0.2 is 0.30000000000000004
+  let movement = (sequence: string, amount: string) =>
+    `21${sequence}0000${' '.repeat(21)}0${amount.padStart(15, '0')}25121400150000${'0'.padEnd(54)}25121421400 0`
+
+  let [{ movements }] = parse(statement(movement('0001', '100'), movement('0002', '200')))
+
+  expect(movements[0].amount + movements[1].amount).toBe(300)
+})
+
+it('should parse the largest possible amount', () => {
+  let movement = `2100010000${' '.repeat(21)}1${'9'.repeat(15)}25121400150000${'0'.padEnd(54)}25121421400 0`
+
+  expect(parse(statement(movement))[0].movements[0].amount).toBe(-999_999_999_999_999)
+})
+
 it('should not parse an empty amount with a debit sign as `-0`', () => {
   let movement = `2100010000${' '.repeat(21)}1${'0'.repeat(15)}25121400150000${'0'.padEnd(54)}25121421400 0`
 
@@ -503,7 +519,7 @@ it('should parse movement 2.2', () => {
   ).toMatchInlineSnapshot(`
     [
       {
-        "amount": 1767.82,
+        "amount": 1767820,
         "bic": "GEBCEEBB",
         "category_purpose": "",
         "communication": {
@@ -556,7 +572,7 @@ it('should parse movement 2.3', () => {
   ).toMatchInlineSnapshot(`
     [
       {
-        "amount": 1767.82,
+        "amount": 1767820,
         "bic": "",
         "category_purpose": "",
         "communication": {
@@ -735,10 +751,10 @@ it('should parse an ATM/POS debit (113)', () => {
     card_scheme: 9,
     card_scheme_description: 'Other',
     date: new Date('2025-12-24T10:30:00Z'),
-    original_amount: 50,
+    original_amount: 50000,
     volume: 31.25,
     product_code_description: 'Diesel',
-    unit_price: 1.6,
+    unit_price: 1600,
   })
 })
 
@@ -757,6 +773,30 @@ it.each([
   expect(parseStructuredMovement(`${type}${pan}${scheme}`)).toMatchObject({
     card_scheme: Number(scheme),
     card_scheme_description: description,
+  })
+})
+
+it('should parse the amount of interest of a term investment (126)', () => {
+  let communication = parseStructuredMovement(
+    [
+      '126',
+      'DEPOSIT'.padEnd(15),
+      '000000100000000', // Deposit amount: 100 000
+      '000000100000000', // Equivalent in the currency of the account: 100 000
+      '241224', // Starting date
+      '241225', // End date
+      '000250000000', // Interest rate: 2.5
+      '000000002500125', // Amount of interest: 2500.125
+      'EUR',
+      '000100000000', // Rate: 1
+    ].join('')
+  )
+
+  expect(communication).toMatchObject({
+    deposit_amount: 100_000_000,
+    interest_rate: 2.5,
+    amount_of_interest: 2_500_125,
+    rate: 1,
   })
 })
 
@@ -783,7 +823,7 @@ it('should parse a terminal cash deposit (115)', () => {
     payment_day: new Date('2025-12-24T10:30:00Z'),
     validation_date: new Date('2025-12-26'),
     sequence_number_validation: 789,
-    original_amount_customer: 50,
+    original_amount_customer: 50000,
     conformity_code: 'C',
     identification_terminal: { name: 'BRANCH', locality: 'GENT' },
     message: 'MESSAGE',
@@ -879,7 +919,7 @@ it('should parse the currency of issue of a securities transaction (010)', () =>
     currency: 'EUR',
     quotation_currency: 'USD',
     purchase_sale_date: new Date('2025-12-24'),
-    nominal_value: 605,
+    nominal_value: 605000,
   })
 })
 
@@ -909,7 +949,11 @@ it.each([
     ].join('')
   )
 
-  expect(communication).toMatchObject({ amount_type: type, amount: 3.5, nominal_value: 35 })
+  expect(communication).toMatchObject({
+    amount_type: type,
+    coupon_amount: 3.5,
+    nominal_value: 35000,
+  })
 })
 
 it('should describe categories that cover multiple fees as a string', () => {
@@ -938,8 +982,8 @@ it('should parse the trailer', () => {
     )[0].trailer
   ).toMatchInlineSnapshot(`
     {
-      "credit_amount": 3967.22,
-      "debit_amount": 16837.52,
+      "credit_amount": 3967220,
+      "debit_amount": 16837520,
       "number_of_records": 15,
     }
   `)
@@ -947,13 +991,13 @@ it('should parse the trailer', () => {
 
 // Sample 4 is not included because it is corrupt: some of its columns are shifted
 it.each([
-  { file: 'sample1.cod', movements: 4, details: 0, information: 4, old: 17752.12, new: 17832.12 },
-  { file: 'sample2.cod', movements: 1, details: 2, information: 9, old: 25846, new: 23154.685 },
-  { file: 'sample3.cod', movements: 1, details: 2, information: 0, old: 99999.99, new: 99999.99 },
-  { file: 'sample5.cod', movements: 3, details: 0, information: 2, old: 4004.1, new: -500012.1 },
-  { file: 'sample6.cod', movements: 3, details: 0, information: 2, old: 4004.1, new: -500012.1 },
-  { file: 'sample7.cod', movements: 1, details: 3, information: 4, old: 17752.12, new: 17832.12 },
-  { file: 'sample8.cod', movements: 2, details: 0, information: 0, old: 1293.45, new: 648.56 },
+  { file: 'sample1.cod', movements: 4, details: 0, information: 4, old: 17752120, new: 17832120 },
+  { file: 'sample2.cod', movements: 1, details: 2, information: 9, old: 25846000, new: 23154685 },
+  { file: 'sample3.cod', movements: 1, details: 2, information: 0, old: 99999990, new: 99999990 },
+  { file: 'sample5.cod', movements: 3, details: 0, information: 2, old: 4004100, new: -500012100 },
+  { file: 'sample6.cod', movements: 3, details: 0, information: 2, old: 4004100, new: -500012100 },
+  { file: 'sample7.cod', movements: 1, details: 3, information: 4, old: 17752120, new: 17832120 },
+  { file: 'sample8.cod', movements: 2, details: 0, information: 0, old: 1293450, new: 648560 },
 ])('should parse $file', async ({ file, ...expected }) => {
   let contents = await readFile(path.resolve(__dirname, 'samples', file), 'utf8')
   let [{ movements, balance }] = parse(contents)
@@ -970,6 +1014,6 @@ it.each([
   // The details add up to the total
   for (let movement of movements.filter((movement) => movement.details.length > 0)) {
     let total = movement.details.reduce((total, detail) => total + detail.amount, 0)
-    expect(total).toBeCloseTo(movement.amount, 3)
+    expect(total).toBe(movement.amount)
   }
 })

@@ -269,6 +269,7 @@ function parseOldBalance(line: string) {
       // Old balance
       //
       // (12 pos. + 3 decimals)
+      /** In thousandths, e.g.: `17752120` is 17752.120 */
       balance: parseSignedAmount(line.slice(43, 58), line[42]),
 
       // Old balance date (DDMMYY)
@@ -382,7 +383,7 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
     // 0 = credit
     // 1 = debit
 
-    // Amount: 12 pos. + 3 decimals
+    /** In thousandths, e.g.: `-9680` is -9.680. Negative amounts are debits. */
     amount: parseSignedAmount(line.slice(32, 47), line[31]),
 
     // Value date or 000000 if not known (DDMMYY)
@@ -527,6 +528,7 @@ function parseNewBalance(line: string) {
     // New balance
     //
     // (12 pos. + 3 decimals)
+    /** In thousandths, e.g.: `17752120` is 17752.120 */
     balance: parseSignedAmount(line.slice(42, 57), line[41]),
 
     // New balance date (DDMMYY)
@@ -560,13 +562,15 @@ function parseTrailer(line: string) {
     //
     // Sum of the amounts in type 2 records with detail number 0000
     // 12 pos. + 3 decimals
-    debit_amount: Number(line.slice(22, 37)) / 1_000,
+    /** In thousandths, e.g.: `17752120` is 17752.120 */
+    debit_amount: Number(line.slice(22, 37)),
 
     // Credit movement:
     //
     // Sum of the amounts in type 2 records with detail number 0000
     // 12 pos. + 3 decimals
-    credit_amount: Number(line.slice(37, 52)) / 1_000,
+    /** In thousandths, e.g.: `17752120` is 17752.120 */
+    credit_amount: Number(line.slice(37, 52)),
 
     // Multiple file code:
     //
@@ -704,10 +708,10 @@ function parseCommunicationDetail(line: string, type: string) {
             number: stream.number(7),
 
             // Note / coin denomination
-            denomination: stream.number(3, 3),
+            denomination: stream.amount(3),
 
             // Total amount
-            total: stream.number(12, 3),
+            total: stream.amount(12),
           }
 
         // Identification of the ultimate beneficiary/creditor (SEPA SCT/SDD)
@@ -825,7 +829,7 @@ function parseCommunicationDetail(line: string, type: string) {
             nature: stream.text(24),
 
             // Nominal value
-            nominal_value: stream.number(12, 3),
+            nominal_value: stream.amount(12),
           }
 
         // Information pertaining to coupons
@@ -873,13 +877,15 @@ function parseCommunicationDetail(line: string, type: string) {
             currency: stream.text(3),
 
             // Amount of coupon
-            amount: stream.number(8, 6),
+            //
+            // This is the only amount with 6 decimals, therefore it's not in thousandths
+            coupon_amount: stream.number(8, 6),
 
             // Type of amount (1 = dividend; 2 = interest)
             amount_type: COUPON_TYPES[stream.take(1)] ?? UNKNOWN,
 
             // Foreign tax rate (in the currency of payment)
-            foreign_tax_rate: stream.number(12, 3),
+            foreign_tax_rate: stream.amount(12),
 
             // Nature of the transaction (e.g.: half-yearly coupon, advance)
             nature: stream.text(24),
@@ -901,7 +907,7 @@ function parseCommunicationDetail(line: string, type: string) {
             // Nominal value
             //
             // 15 pos N (12 + 3)
-            nominal_value: stream.number(12, 3),
+            nominal_value: stream.amount(12),
           }
 
         // Types that are not part of the specification (yet)
@@ -976,10 +982,10 @@ function parseCommunicationMovement(line: string, type: string) {
             code_description: 'Original amount of the transaction',
 
             // Gross amount in the currency of the account
-            gross_amount_currency_account: stream.number(12, 3),
+            gross_amount_currency_account: stream.amount(12),
 
             // Gross amount in the original currency
-            gross_amount_original_currency: stream.number(12, 3),
+            gross_amount_original_currency: stream.amount(12),
 
             // Rate
             rate: stream.number(4, 8),
@@ -994,7 +1000,7 @@ function parseCommunicationMovement(line: string, type: string) {
             country_code_principal: stream.text(2),
 
             // Equivalent in EUR
-            equivalent_eur: stream.number(12, 3),
+            equivalent_eur: stream.amount(12),
           }
 
         // Method of calculation (VAT, withholding tax on income, commission, etc.)
@@ -1006,10 +1012,10 @@ function parseCommunicationMovement(line: string, type: string) {
               'Method of calculation (VAT, withholding tax on income, commission, etc.)',
 
             // Equivalent in the currency of the account
-            equivalent_currency_account: stream.number(12, 3),
+            equivalent_currency_account: stream.amount(12),
 
             // Amount on which % in calculated
-            amount: stream.number(12, 3),
+            amount: stream.amount(12),
 
             // Percent
             percent: stream.number(4, 8),
@@ -1020,7 +1026,7 @@ function parseCommunicationMovement(line: string, type: string) {
             minimum: stream.text(1) === '1',
 
             // Equivalent in EUR
-            equivalent_eur: stream.number(12, 3),
+            equivalent_eur: stream.amount(12),
           }
 
         // Closing
@@ -1031,7 +1037,7 @@ function parseCommunicationMovement(line: string, type: string) {
             code_description: 'Closing',
 
             // Equivalent in the currency of the account
-            equivalent_currency_account: stream.number(12, 3),
+            equivalent_currency_account: stream.amount(12),
 
             // Interest rates, calculation basis
             interest_rates_calculation_basis: stream.number(15),
@@ -1169,7 +1175,7 @@ function parseCommunicationMovement(line: string, type: string) {
             },
 
             // Original amount
-            original_amount: stream.number(12, 3),
+            original_amount: stream.amount(12),
 
             // Rate
             rate: stream.number(4, 8),
@@ -1200,7 +1206,7 @@ function parseCommunicationMovement(line: string, type: string) {
             },
 
             // Unit price
-            unit_price: stream.number(2, 3),
+            unit_price: stream.amount(2),
           }
 
         // POS credit - individual transaction
@@ -1291,7 +1297,7 @@ function parseCommunicationMovement(line: string, type: string) {
             sequence_number_validation: stream.number(6),
 
             // Original amount (given by the customer)
-            original_amount_customer: stream.number(12, 3),
+            original_amount_customer: stream.amount(12),
 
             // Conformity code or blank
             conformity_code: stream.text(1),
@@ -1314,7 +1320,7 @@ function parseCommunicationMovement(line: string, type: string) {
             code_description: 'Commercial bills',
 
             // Amount of the bill
-            amount: stream.number(12, 3),
+            amount: stream.amount(12),
 
             // Maturity date of the bill (DDMMYY)
             maturity_date: stream.date(6),
@@ -1352,7 +1358,7 @@ function parseCommunicationMovement(line: string, type: string) {
             interest_rate: stream.number(4, 8),
 
             // Basic amount of the calculation
-            basic_amount: stream.number(12, 3),
+            basic_amount: stream.amount(12),
 
             // Minimum rate
             //
@@ -1381,7 +1387,7 @@ function parseCommunicationMovement(line: string, type: string) {
             maturity_date: stream.date(6),
 
             // Basic amount
-            basic_amount: stream.number(12, 3),
+            basic_amount: stream.amount(12),
 
             // Percentage
             percentage: stream.number(4, 8),
@@ -1447,13 +1453,13 @@ function parseCommunicationMovement(line: string, type: string) {
             extension_zone_account_number: stream.text(15),
 
             // Old balance of the credit
-            old_balance: stream.number(12, 3),
+            old_balance: stream.amount(12),
 
             // New balance of the credit
-            new_balance: stream.number(12, 3),
+            new_balance: stream.amount(12),
 
             // Amount (equivalent in foreign currency)
-            amount: stream.number(12, 3),
+            amount: stream.amount(12),
 
             // Currency (ISO currency code)
             currency: stream.text(3),
@@ -1482,10 +1488,10 @@ function parseCommunicationMovement(line: string, type: string) {
             deposit_number: stream.text(15),
 
             // Deposit amount
-            deposit_amount: stream.number(12, 3),
+            deposit_amount: stream.amount(12),
 
             // Equivalent in the currency of the account
-            equivalent_currency_account: stream.number(12, 3),
+            equivalent_currency_account: stream.amount(12),
 
             // Starting date (DDMMYY)
             start_date: stream.date(6),
@@ -1497,7 +1503,7 @@ function parseCommunicationMovement(line: string, type: string) {
             interest_rate: stream.number(4, 8),
 
             // Amount of interest
-            amount_of_interest: stream.text(15),
+            amount_of_interest: stream.amount(12),
 
             // Currency (ISO currency code)
             currency: stream.text(3),
@@ -1589,16 +1595,19 @@ function parseCommunicationMovement(line: string, type: string) {
   }
 }
 
+// Amounts are whole numbers in thousandths, because adding decimal numbers results in rounding errors.
+// E.g.: `0.1 + 0.2` is `0.30000000000000004`
+//
 // 0 = credit
 // 1 = debit
 function parseSignedAmount(digits: string, sign: string) {
   switch (sign) {
     case '0': {
-      return Number(digits) / 1_000
+      return Number(digits)
     }
     case '1': {
       // Not `-Number(digits)`, because that results in `-0` when there is no amount
-      return (0 - Number(digits)) / 1_000
+      return 0 - Number(digits)
     }
     default: {
       throw new Error(`Unknown sign: "${sign}"`)
@@ -1683,9 +1692,16 @@ class StringStream {
 
   // Numeric zone, optionally with decimals. An unused zone is `0`.
   //
-  // E.g.: `15 pos N (12 + 3)` in the specification is `number(12, 3)`
+  // E.g.: `12 pos N (4 + 8)` in the specification is `number(4, 8)`
   number(integers: number, decimals = 0) {
     return Number(this.take(integers + decimals)) / 10 ** decimals
+  }
+
+  // Amount with 3 decimals, as a whole number in thousandths
+  //
+  // E.g.: `15 pos N (12 + 3)` in the specification is `amount(12)`
+  amount(integers: number) {
+    return this.number(integers + 3)
   }
 
   // Date zone, optionally with a time. An unused zone is `null`.

@@ -32,10 +32,10 @@ let date = fc
   })
 
 // Amounts are 12 positions + 3 decimals
-let amount = fc.integer({ min: -(10 ** 12), max: 10 ** 12 }).map((thousandths) => ({
+let amount = fc.integer({ min: -(10 ** 15 - 1), max: 10 ** 15 - 1 }).map((thousandths) => ({
   sign: thousandths < 0 ? '1' : '0',
   zone: `${Math.abs(thousandths)}`.padStart(15, '0'),
-  value: thousandths / 1_000,
+  value: thousandths,
 }))
 
 let transaction = fc.record({

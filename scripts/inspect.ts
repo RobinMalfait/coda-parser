@@ -8,6 +8,27 @@ import path from 'path'
 import { parseArgs, styleText } from 'util'
 import { parse, type Communication, type Movement, type Statement } from '../src/index.ts'
 
+// The amounts in structured communications, every other number can be shown as-is
+const AMOUNTS = new Set([
+  'amount',
+  'amount_of_interest',
+  'basic_amount',
+  'denomination',
+  'deposit_amount',
+  'equivalent_currency_account',
+  'equivalent_eur',
+  'foreign_tax_rate',
+  'gross_amount_currency_account',
+  'gross_amount_original_currency',
+  'new_balance',
+  'nominal_value',
+  'old_balance',
+  'original_amount',
+  'original_amount_customer',
+  'total',
+  'unit_price',
+])
+
 type Node = { label: string; children?: Node[] }
 
 let dim = (text: string) => styleText('dim', text)
@@ -76,8 +97,16 @@ function date(value: Date | null) {
   return value?.toISOString().slice(0, 10) ?? 'unknown date'
 }
 
+// Amounts are in thousandths
+function decimal(value: number) {
+  return (value / 1_000).toLocaleString('en', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 3,
+  })
+}
+
 function amount(value: number) {
-  let formatted = value.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+  let formatted = decimal(value)
   return value < 0 ? bad(formatted) : good(`+${formatted}`)
 }
 
@@ -90,9 +119,8 @@ function statementNode({ account, balance, ...statement }: Statement): Node {
   if (balance.new === null) {
     children.push({ label: join('New balance', dim('none')) })
   } else {
-    // Rounded, because adding decimal numbers is not exact
     let total = statement.movements.reduce((total, movement) => total + movement.amount, 0)
-    let difference = Math.round((balance.new.balance - balance.old.balance - total) * 1_000) / 1_000
+    let difference = balance.new.balance - balance.old.balance - total
 
     children.push({
       label: join(
@@ -101,7 +129,7 @@ function statementNode({ account, balance, ...statement }: Statement): Node {
         dim(date(balance.new.date)),
         difference === 0
           ? good('✓ matches the movements')
-          : bad(`✗ off by ${difference} compared to the movements`)
+          : bad(`✗ off by ${decimal(difference)} compared to the movements`)
       ),
     })
   }
@@ -178,6 +206,7 @@ function fieldNodes(fields: object): Node[] {
   return Object.entries(fields).flatMap(([key, value]): Node[] => {
     if (value === null || value === '') return []
     if (value instanceof Date) return [{ label: join(dim(key), date(value)) }]
+    if (AMOUNTS.has(key)) return [{ label: join(dim(key), decimal(value)) }]
     if (typeof value === 'object') return [{ label: dim(key), children: fieldNodes(value) }]
     return [{ label: join(dim(key), `${value}`.replaceAll('\n', ', ')) }]
   })
