@@ -283,7 +283,7 @@ it('should parse movement 2.2', () => {
         "r_reason": "",
         "r_transaction_type": "",
         "record_identification": "2",
-        "sequence_number": "0001",
+        "sequence": "0001",
       },
     ]
   `)

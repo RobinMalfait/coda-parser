@@ -266,7 +266,6 @@ export function parse(coda: string) {
 
       for (let movement of result.movements) {
         if (
-          // @ts-expect-error TypeScript doesn't like this
           movement.sequence === information.sequence &&
           // @ts-expect-error TypeScript doesn't like this
           movement.reference_number === information.reference_number
@@ -561,7 +560,7 @@ function parseMovement22(line: string) {
     article_code: line[1],
 
     // Continuous sequence number
-    sequence_number: line.slice(2, 6),
+    sequence: line.slice(2, 6),
 
     // Detail number
     detail_sequence: line.slice(6, 10),

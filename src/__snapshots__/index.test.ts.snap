@@ -111,7 +111,7 @@ exports[`should parse sample file 0 1`] = `
       "record_identification": "2",
       "reference_number": "JRFC00120DSCCOCACAERT",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "139",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -176,7 +176,7 @@ exports[`should parse sample file 0 1`] = `
       "record_identification": "2",
       "reference_number": "KLIM03284DSCICDEVATVA",
       "sequence": "0002",
-      "sequence_number": "0002",
+      "sequence_number": "139",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -241,7 +241,7 @@ exports[`should parse sample file 0 1`] = `
       "record_identification": "2",
       "reference_number": "OL69IXSTASSCCOXSOVDGS",
       "sequence": "0003",
-      "sequence_number": "0003",
+      "sequence_number": "139",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -306,7 +306,7 @@ exports[`should parse sample file 0 1`] = `
       "record_identification": "2",
       "reference_number": "KACS00321DSCTIXEIKDVA",
       "sequence": "0004",
-      "sequence_number": "0004",
+      "sequence_number": "139",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -561,7 +561,7 @@ exports[`should parse sample file 1 1`] = `
       "record_identification": "2",
       "reference_number": "3403076534383000143",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "074",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -949,7 +949,7 @@ exports[`should parse sample file 1 1`] = `
       "record_identification": "2",
       "reference_number": "3403076534383000143",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "074",
       "transaction_code": {
         "category": "011",
         "category_description": "VAT",
@@ -1251,7 +1251,7 @@ exports[`should parse sample file 3 1`] = `
       "record_identification": "2",
       "reference_number": "0001200002835",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "214",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1291,7 +1291,7 @@ exports[`should parse sample file 3 1`] = `
       "record_identification": "2",
       "reference_number": "0001200002835",
       "sequence": "0002",
-      "sequence_number": "0002",
+      "sequence_number": "214",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1320,7 +1320,7 @@ exports[`should parse sample file 3 1`] = `
       "record_identification": "2",
       "reference_number": "0001200002835",
       "sequence": "0009",
-      "sequence_number": "0009",
+      "sequence_number": "214",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1485,7 +1485,7 @@ exports[`should parse sample file 4 1`] = `
       "record_identification": "2",
       "reference_number": "0001200002835",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "214",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1525,7 +1525,7 @@ exports[`should parse sample file 4 1`] = `
       "record_identification": "2",
       "reference_number": "0001200002835",
       "sequence": "0002",
-      "sequence_number": "0002",
+      "sequence_number": "214",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1554,7 +1554,7 @@ exports[`should parse sample file 4 1`] = `
       "record_identification": "2",
       "reference_number": "0001200002835",
       "sequence": "0009",
-      "sequence_number": "0009",
+      "sequence_number": "214",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1671,7 +1671,7 @@ exports[`should parse sample file 5 1`] = `
       "record_identification": "2",
       "reference_number": "0801A3T033523",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "034",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1736,7 +1736,7 @@ exports[`should parse sample file 5 1`] = `
       "record_identification": "2",
       "reference_number": "KLIM03284DSCICDEVATVA",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "139",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1801,7 +1801,7 @@ exports[`should parse sample file 5 1`] = `
       "record_identification": "2",
       "reference_number": "OL69IXSTASSCCOXSOVDGS",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "139",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1866,7 +1866,7 @@ exports[`should parse sample file 5 1`] = `
       "record_identification": "2",
       "reference_number": "KACS00321DSCTIXEIKDVA",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "139",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1957,7 +1957,7 @@ exports[`should parse sample file 6 1`] = `
       "record_identification": "2",
       "reference_number": "2303061130436215",
       "sequence": "0001",
-      "sequence_number": "0001",
+      "sequence_number": "006",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
@@ -1986,7 +1986,7 @@ exports[`should parse sample file 6 1`] = `
       "record_identification": "2",
       "reference_number": "2303061130435774",
       "sequence": "0002",
-      "sequence_number": "0002",
+      "sequence_number": "006",
       "transaction_code": {
         "category": "000",
         "category_description": "Net amount",
