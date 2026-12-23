@@ -380,11 +380,12 @@ function parseOldBalance(line: string) {
     //
     // (12 pos. + 3 decimals)
     balance:
-      Number(line.slice(43, 58)) *
-      match(line[42], {
-        [Sign.Credit]: 1,
-        [Sign.Debit]: -1,
-      }),
+      (Number(line.slice(43, 58)) *
+        match(line[42], {
+          [Sign.Credit]: 1,
+          [Sign.Debit]: -1,
+        })) /
+      1_000,
 
     // Old balance date (DDMMYY)
     //
