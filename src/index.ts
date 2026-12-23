@@ -638,7 +638,7 @@ function parseMovement23(line: string) {
     },
 
     // Communication (ctd.)
-    communication: line.slice(82, 115),
+    communication: line.slice(82, 125),
 
     // Next code: always 0
     next_code: line[125],

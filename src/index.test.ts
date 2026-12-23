@@ -314,6 +314,47 @@ it('should parse movement 2.3', () => {
   `)
 })
 
+// Structured communications in movement records are spread over the communication zones of records
+// 2.1 (53 characters), 2.2 (53 characters) and 2.3 (43 characters)
+function parseStructuredMovement(communication: string) {
+  let zones = communication.padEnd(53 + 53 + 43)
+  let movement = parse(
+    [
+      `21000100000001200002835        0000000001767820251214001120001${zones.slice(0, 53)}25121421401 0`,
+      `2200010000${zones.slice(53, 106)}${' '.repeat(62)}1 0`,
+      `2300010000${' '.repeat(72)}${zones.slice(106, 149)}0 0`,
+    ].join('\n')
+  ).movements[0]
+
+  return movement.communication as unknown as Record<string, unknown>
+}
+
+it('should parse the full communication zone of movement 2.3', () => {
+  let communication = parseStructuredMovement(
+    [
+      '127', // European direct debit (SEPA)
+      '251214', // Settlement date
+      '1', // Recurrent
+      '1', // SEPA core
+      '3', // Debtor disagrees
+      'BE12ZZZ0123456789'.padEnd(35),
+      'MANDATE-1'.padEnd(35),
+      'INVOICE 42'.padEnd(62),
+      '3', // Refund
+      'MD06', // Reason
+    ].join('')
+  )
+
+  expect(communication).toMatchObject({
+    creditor_identification_code: 'BE12ZZZ0123456789',
+    mandate_reference: 'MANDATE-1',
+    communication: 'INVOICE 42',
+    type_of_r_transaction: 3,
+    type_of_r_transaction_description: 'Refund',
+    reason: 'MD06',
+  })
+})
+
 it('should parse the trailer', () => {
   expect(
     parse(
