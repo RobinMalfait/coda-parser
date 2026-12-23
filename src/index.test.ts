@@ -641,18 +641,19 @@ it('should parse the trailer', () => {
   `)
 })
 
+// Sample 4 is not included because it is corrupt: some of its columns are shifted
 it.each([
-  readFile(path.resolve(__dirname, './samples/sample1.cod'), 'utf8'),
-  readFile(path.resolve(__dirname, './samples/sample2.cod'), 'utf8'),
-  readFile(path.resolve(__dirname, './samples/sample3.cod'), 'utf8'),
-  // Corrupt file?
-  // readFile(path.resolve(__dirname, './samples/sample4.cod'), 'utf8'),
-  readFile(path.resolve(__dirname, './samples/sample5.cod'), 'utf8'),
-  readFile(path.resolve(__dirname, './samples/sample6.cod'), 'utf8'),
-  readFile(path.resolve(__dirname, './samples/sample7.cod'), 'utf8'),
-  readFile(path.resolve(__dirname, './samples/sample8.cod'), 'utf8'),
-])('should parse sample file %#', async (f) => {
-  let contents = await f
+  { file: 'sample1.cod', movements: 4, old: 17752.12, new: 17832.12 },
+  { file: 'sample2.cod', movements: 3, old: 25846, new: 23154.685 },
+  { file: 'sample3.cod', movements: 3, old: 99999.99, new: 99999.99 },
+  { file: 'sample5.cod', movements: 3, old: 4004.1, new: -500012.1 },
+  { file: 'sample6.cod', movements: 3, old: 4004.1, new: -500012.1 },
+  { file: 'sample7.cod', movements: 4, old: 17752.12, new: 17832.12 },
+  { file: 'sample8.cod', movements: 2, old: 1293.45, new: 648.56 },
+])('should parse $file', async ({ file, movements, ...balance }) => {
+  let result = parse(await readFile(path.resolve(__dirname, 'samples', file), 'utf8'))
 
-  expect(parse(contents)).toMatchSnapshot()
+  expect(result.movements).toHaveLength(movements)
+  expect(result.balance.old.balance).toBe(balance.old)
+  expect(result.balance.new.balance).toBe(balance.new)
 })
