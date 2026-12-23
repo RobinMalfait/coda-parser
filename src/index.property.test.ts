@@ -38,6 +38,26 @@ let amount = fc.integer({ min: -(10 ** 12), max: 10 ** 12 }).map((thousandths) =
   value: thousandths / 1_000,
 }))
 
+let transaction = fc.record({
+  amount,
+  date,
+  reference: text(21),
+  communication: text(53 + 53 + 43),
+  customer_reference: text(35),
+  counterparty: text(35),
+  // Up to 3.1 (73 characters), 3.2 (105 characters) and 3.3 (90 characters)
+  information: fc.array(text(73 + 105 + 90), { maxLength: 2 }),
+})
+
+// Type 2 = total, type 6 = detail of 2, type 7 = detail of 2 with its own details, type 9 = detail
+// of 7
+let movement = fc.record({
+  transaction,
+  details: fc.array(fc.record({ transaction, details: fc.array(transaction, { maxLength: 2 }) }), {
+    maxLength: 3,
+  }),
+})
+
 let statement = fc
   .record({
     date,
@@ -46,12 +66,11 @@ let statement = fc
     sequence: digits(3),
     old: amount,
     new: amount,
-    movements: fc.array(fc.record({ amount, date, communication: text(53) }), { maxLength: 5 }),
-    messages: fc.array(text(80), { maxLength: 3 }),
+    movements: fc.array(movement, { maxLength: 4 }),
+    messages: fc.array(text(80 * 3), { maxLength: 3 }),
   })
-  .map((input) => ({
-    input,
-    lines: [
+  .map((input) => {
+    let lines = [
       record({
         1: '0',
         2: '0000',
@@ -75,26 +94,119 @@ let statement = fc
         65: input.name.padEnd(26),
         126: input.sequence,
       }),
-      ...input.movements.map((movement, i) =>
-        record({
-          1: '2',
-          2: '1',
-          3: `${i + 1}`.padStart(4, '0'),
-          7: '0000',
-          11: 'REF',
-          32: movement.amount.sign,
-          33: movement.amount.zone,
-          48: movement.date.zone,
-          54: '00150000',
-          62: '0',
-          63: movement.communication.padEnd(53),
-          116: movement.date.zone,
-          122: input.sequence,
-          125: '0',
-          126: '0',
-          128: '0',
-        })
-      ),
+    ]
+
+    let expectedMovements = input.movements.map((movement, i) => {
+      let sequence = `${i + 1}`.padStart(4, '0')
+      let detail = 0
+
+      // Writes all records of a single transaction, and returns what we expect to parse
+      function write(type: string, input: (typeof movement)['transaction'], details: unknown[]) {
+        let id = { 1: '2', 3: sequence, 7: `${detail++}`.padStart(4, '0') }
+        let part2 = input.communication.length > 53 || input.customer_reference !== ''
+        let part3 = input.communication.length > 106 || input.counterparty !== ''
+        let link = input.information.length > 0 ? '1' : '0'
+
+        lines.push(
+          record({
+            ...id,
+            2: '1',
+            11: input.reference.padEnd(21),
+            32: input.amount.sign,
+            33: input.amount.zone,
+            48: input.date.zone,
+            54: `${type}0150000`,
+            62: '0',
+            63: input.communication.slice(0, 53).padEnd(53),
+            116: input.date.zone,
+            122: '000',
+            125: '0',
+            126: part2 || part3 ? '1' : '0',
+            128: part2 || part3 ? '0' : link,
+          })
+        )
+        if (part2) {
+          lines.push(
+            record({
+              ...id,
+              2: '2',
+              11: input.communication.slice(53, 106).padEnd(53),
+              64: input.customer_reference.padEnd(35),
+              126: part3 ? '1' : '0',
+              128: part3 ? '0' : link,
+            })
+          )
+        }
+        if (part3) {
+          lines.push(
+            record({
+              ...id,
+              2: '3',
+              48: input.counterparty.padEnd(35),
+              83: input.communication.slice(106).padEnd(43),
+              126: '0',
+              128: link,
+            })
+          )
+        }
+
+        for (let information of input.information) {
+          let id = { 1: '3', 3: sequence, 7: `${detail++}`.padStart(4, '0') }
+          let zones = [information.slice(0, 73), information.slice(73, 178), information.slice(178)]
+
+          lines.push(
+            record({
+              ...id,
+              2: '1',
+              11: input.reference.padEnd(21),
+              32: `${type}0150000`,
+              40: '0',
+              41: zones[0].padEnd(73),
+              126: zones[1] ? '1' : '0',
+              128: '0',
+            })
+          )
+          if (zones[1]) {
+            lines.push(
+              record({
+                ...id,
+                2: '2',
+                11: zones[1].padEnd(105),
+                126: zones[2] ? '1' : '0',
+                128: '0',
+              })
+            )
+          }
+          if (zones[2]) {
+            lines.push(record({ ...id, 2: '3', 11: zones[2].padEnd(90), 126: '0', 128: '0' }))
+          }
+        }
+
+        return {
+          sequence,
+          amount: input.amount.value,
+          value_date: input.date.value,
+          reference_number: input.reference,
+          communication: input.communication,
+          customer_reference: input.customer_reference,
+          counterparty: { name: input.counterparty },
+          information: input.information.map((communication) => ({ communication })),
+          details,
+        }
+      }
+
+      // The details are written after their parent, so they are filled in afterwards
+      let details: unknown[] = []
+      let expected = write(movement.details.length > 0 ? '2' : '0', movement.transaction, details)
+      for (let detail of movement.details) {
+        let nested: unknown[] = []
+        details.push(write(detail.details.length > 0 ? '7' : '6', detail.transaction, nested))
+        for (let transaction of detail.details) nested.push(write('9', transaction, []))
+      }
+      return expected
+    })
+
+    lines.push(
       record({
         1: '8',
         2: input.sequence,
@@ -104,19 +216,48 @@ let statement = fc
         43: input.new.zone,
         58: input.date.zone,
         128: input.messages.length > 0 ? '1' : '0',
-      }),
-      ...input.messages.map((message, i) =>
-        record({
-          1: '4',
-          3: `${i + 1}`.padStart(4, '0'),
-          7: '0000',
-          33: message.padEnd(80),
-          128: i + 1 < input.messages.length ? '1' : '0',
-        })
-      ),
-      record({ 1: '9', 17: '000000', 23: '0'.repeat(15), 38: '0'.repeat(15), 128: '2' }),
-    ],
-  }))
+      })
+    )
+
+    input.messages.forEach((message, i) => {
+      let zones = message.match(/.{1,80}/g) ?? ['']
+      zones.forEach((zone, j) => {
+        let last = i === input.messages.length - 1 && j === zones.length - 1
+        lines.push(
+          record({
+            1: '4',
+            3: `${i + 1}`.padStart(4, '0'),
+            7: `${j}`.padStart(4, '0'),
+            33: zone.padEnd(80),
+            128: last ? '0' : '1',
+          })
+        )
+      })
+    })
+
+    lines.push(record({ 1: '9', 17: '000000', 23: '0'.repeat(15), 38: '0'.repeat(15), 128: '2' }))
+
+    return {
+      lines,
+      expected: {
+        header: { date: input.date.value, account: { name: input.name } },
+        balance: {
+          old: { balance: input.old.value, sequence_number: input.sequence },
+          new: { balance: input.new.value, sequence_number: input.sequence },
+        },
+        movements: expectedMovements,
+        free_communications: input.messages.map((text) => ({ text })),
+      },
+    }
+  })
+
+it('should parse everything that is in a statement, exactly once', async () => {
+  await fc.assert(
+    fc.property(statement, ({ lines, expected }) => {
+      expect(parse(lines.join('\n'))).toMatchObject([expected])
+    })
+  )
+})
 
 it('should parse multiple statements the same way as parsing each statement separately', async () => {
   await fc.assert(

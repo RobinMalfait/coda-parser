@@ -56,7 +56,6 @@ it('should parse the header', () => {
       "duplicate": false,
       "external_application_code": "00001",
       "file_reference": "0938409934",
-      "record_identification": "0",
       "related_reference": "834080",
       "transaction_reference": "984309",
       "version": 2,
@@ -65,13 +64,13 @@ it('should parse the header', () => {
 })
 
 it('should parse the old balance (#1)', () => {
-  expect(
-    parse(
-      statement(
-        '10155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
-      )
-    )[0].balance.old
-  ).toMatchInlineSnapshot(`
+  let [{ account, balance }] = parse(
+    statement(
+      '10155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
+    )
+  )
+
+  expect({ account, ...balance.old }).toMatchInlineSnapshot(`
     {
       "account": {
         "country": "BE",
@@ -87,20 +86,19 @@ it('should parse the old balance (#1)', () => {
       "balance": 4004.1,
       "coda_sequence_number": "255",
       "date": 2014-12-24T00:00:00.000Z,
-      "record_identification": "1",
       "sequence_number": "155",
     }
   `)
 })
 
 it('should parse the old balance (#2)', () => {
-  expect(
-    parse(
-      statement(
-        '13155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
-      )
-    )[0].balance.old
-  ).toMatchInlineSnapshot(`
+  let [{ account, balance }] = parse(
+    statement(
+      '13155001548226815 EUR0BE                  0000000004004100241214CODELICIOUS               PROFESSIONAL ACCOUNT               255'
+    )
+  )
+
+  expect({ account, ...balance.old }).toMatchInlineSnapshot(`
     {
       "account": {
         "currency": "",
@@ -113,7 +111,6 @@ it('should parse the old balance (#2)', () => {
       "balance": 4004.1,
       "coda_sequence_number": "255",
       "date": 2014-12-24T00:00:00.000Z,
-      "record_identification": "1",
       "sequence_number": "155",
     }
   `)
@@ -123,13 +120,14 @@ it('should parse information 3.1 (#1)', () => {
   expect(
     parse(
       statement(
+        '21000100000007500005482        0000000001767820251214004800000'.padEnd(115) +
+          '25121421400 1',
         '31000100010007500005482        004800001001BVBA.BAKKER PIET                                                                  1 0'
       )
-    )[0].information
+    )[0].movements[0].information
   ).toMatchInlineSnapshot(`
     [
       {
-        "article_code": "1",
         "communication": {
           "address": "",
           "identification_code": "",
@@ -138,7 +136,6 @@ it('should parse information 3.1 (#1)', () => {
         },
         "communication_type": "structured",
         "detail_sequence": "0001",
-        "record_identification": "3",
         "reference_number": "0007500005482",
         "sequence": "0001",
         "transaction_code": {
@@ -159,17 +156,17 @@ it('should parse information 3.1 (#2)', () => {
   expect(
     parse(
       statement(
+        '21000100000007500005482        0000000001767820251214004800000'.padEnd(115) +
+          '25121421400 1',
         '31000100073403076534383000143  335370000ekeningING Plus BE12 3215 1548 2121 EUR Compte à vue BE25 3215 2158 2315             0 1'
       )
-    )[0].information
+    )[0].movements[0].information
   ).toMatchInlineSnapshot(`
     [
       {
-        "article_code": "1",
         "communication": "ekeningING Plus BE12 3215 1548 2121 EUR Compte à vue BE25 3215 2158 2315",
         "communication_type": "unstructured",
         "detail_sequence": "0007",
-        "record_identification": "3",
         "reference_number": "3403076534383000143",
         "sequence": "0001",
         "transaction_code": {
@@ -190,17 +187,29 @@ it('should parse information 3.2', () => {
   expect(
     parse(
       statement(
+        '21000100000007500005482        0000000001767820251214004800000'.padEnd(115) +
+          '25121421400 1',
+        '31000100010007500005482        004800000'.padEnd(125) + '1 0',
         '3200010001MAIN STREET 928                    5480 SOME CITY                                                                  0 0'
       )
-    )[0].information
+    )[0].movements[0].information
   ).toMatchInlineSnapshot(`
     [
       {
-        "article_code": "2",
         "communication": "MAIN STREET 928 5480 SOME CITY",
+        "communication_type": "unstructured",
         "detail_sequence": "0001",
-        "record_identification": "3",
+        "reference_number": "0007500005482",
         "sequence": "0001",
+        "transaction_code": {
+          "category": "000",
+          "category_description": "Net amount",
+          "family": "04",
+          "family_description": "Cards",
+          "transaction": "80",
+          "transaction_description": "<Unknown>",
+          "type": "0",
+        },
       },
     ]
   `)
@@ -210,17 +219,30 @@ it('should parse information 3.3', () => {
   expect(
     parse(
       statement(
+        '21000100000007500005482        0000000001767820251214004800000'.padEnd(115) +
+          '25121421400 1',
+        '31000100010007500005482        004800000'.padEnd(125) + '1 0',
+        '3200010001'.padEnd(125) + '1 0',
         '3300010001SOME INFORMATION ABOUT THIS TRANSACTION                                                                            0 0'
       )
-    )[0].information
+    )[0].movements[0].information
   ).toMatchInlineSnapshot(`
     [
       {
-        "article_code": "3",
         "communication": "SOME INFORMATION ABOUT THIS TRANSACTION",
+        "communication_type": "unstructured",
         "detail_sequence": "0001",
-        "record_identification": "3",
+        "reference_number": "0007500005482",
         "sequence": "0001",
+        "transaction_code": {
+          "category": "000",
+          "category_description": "Net amount",
+          "family": "04",
+          "family_description": "Cards",
+          "transaction": "80",
+          "transaction_description": "<Unknown>",
+          "type": "0",
+        },
       },
     ]
   `)
@@ -237,7 +259,6 @@ it('should parse message 4 (#1)', () => {
     [
       {
         "detail_sequence": "0005",
-        "record_identification": "4",
         "sequence": "0001",
         "text": "THIS IS A PUBLIC MESSAGE",
       },
@@ -256,7 +277,6 @@ it('should parse message 4 (#2)', () => {
     [
       {
         "detail_sequence": "0000",
-        "record_identification": "4",
         "sequence": "0002",
         "text": "ACCOUNT INFORMATION",
       },
@@ -291,28 +311,103 @@ it('should not merge different free communications', () => {
   ])
 })
 
-it('should keep information records that do not belong to a movement', () => {
+it('should nest details in the movement they belong to', () => {
+  let movement = (sequence: string, detail: string, type: string, amount: string) =>
+    `21${sequence}${detail}${' '.repeat(21)}0${amount.padStart(15, '0')}251214${type}01500000${' '.repeat(53)}2512142140${'0 0'}`
+
+  // Totalled by the bank (2), its details (6 and 7) and the details of a detail (9)
+  let [{ movements }] = parse(
+    statement(
+      movement('0001', '0000', '2', '100000'),
+      movement('0001', '0001', '7', '60000'),
+      movement('0001', '0002', '9', '50000'),
+      movement('0001', '0003', '9', '10000'),
+      movement('0001', '0004', '6', '40000'),
+      movement('0002', '0000', '0', '5000')
+    )
+  )
+
+  expect(movements).toMatchObject([
+    {
+      amount: 100,
+      details: [
+        { amount: 60, details: [{ amount: 50 }, { amount: 10 }] },
+        { amount: 40, details: [] },
+      ],
+    },
+    { amount: 5, details: [] },
+  ])
+})
+
+it('should not nest details without their total', () => {
+  // In a "separate application" the details are in a different file than the total
+  let detail = (detail: string) =>
+    `210001${detail}${' '.repeat(21)}0000000000005000251214601500000${' '.repeat(53)}25121421400 0`
+
+  expect(parse(statement(detail('0001'), detail('0002')))[0].movements).toMatchObject([
+    { detail_sequence: '0001', details: [] },
+    { detail_sequence: '0002', details: [] },
+  ])
+})
+
+it('should add information to the movement that precedes it', () => {
   let movement = (detail: string) =>
     `210001${detail}${'REF-1'.padEnd(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 1`
-  let information = (sequence: string, reference: string, text: string) =>
-    `31${sequence}0002${reference.padEnd(21)}001120000${text.padEnd(73)}${' '.repeat(12)}0 0`
+  let information = (detail: string, reference: string, text: string) =>
+    `310001${detail}${reference.padEnd(21)}001120000${text.padEnd(73)}${' '.repeat(12)}0 0`
 
-  let result = parse(
+  let [{ movements }] = parse(
     statement(
-      // Both movements have the same sequence and reference number, therefore the information record
-      // belongs to both of them
       movement('0000'),
-      movement('0001'),
-      information('0001', 'REF-1', 'MATCHED'),
-      information('0002', 'REF-2', 'UNMATCHED')
+      information('0001', 'REF-1', 'FIRST'),
+      movement('0002'),
+      // Not every bank repeats the reference number of the movement
+      information('0003', 'REF-2', 'SECOND')
     )
-  )[0]
+  )
 
-  expect(result.movements).toMatchObject([
-    { information: [{ communication: 'MATCHED' }] },
-    { information: [{ communication: 'MATCHED' }] },
+  expect(movements).toMatchObject([
+    {
+      information: [{ communication: 'FIRST' }],
+      details: [{ information: [{ communication: 'SECOND' }] }],
+    },
   ])
-  expect(result.information).toMatchObject([{ communication: 'UNMATCHED' }])
+})
+
+it('should parse an empty file', () => {
+  // An empty file consists of records 0, 1 and 9
+  let lines = statement().split('\n')
+  let [result] = parse([lines[0], lines[1], lines[3]].join('\n'))
+
+  expect(result.movements).toEqual([])
+  expect(result.balance.old.balance).toBe(4004.1)
+  expect(result.balance.new).toBe(null)
+})
+
+it('should parse a file without trailing whitespace and with empty lines', () => {
+  let contents = statement(`4 00010000${' '.repeat(22)}${'MESSAGE'.padEnd(95)}0`)
+  let stripped = contents.replace(/ +$/gm, '').replaceAll('\n', '\n\n')
+
+  expect(parse(stripped)).toEqual(parse(contents))
+})
+
+it('should throw a helpful error when the file is corrupt', () => {
+  let [header, oldBalance, newBalance, trailer] = statement().split('\n')
+  let movement = `2100010000${' '.repeat(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 1`
+  let part2 = `2200020000${' '.repeat(115)}0 0`
+  let information = `3100020001${' '.repeat(21)}001120000${' '.repeat(85)}0 0`
+  let error = (...lines: string[]) => expect(() => parse(lines.join('\n')))
+
+  error(oldBalance, newBalance, trailer).toThrow('Expected a header record on line 1')
+  error(header, newBalance, trailer).toThrow('Missing old balance in statement on line 1')
+  error(header, oldBalance, newBalance).toThrow('Missing trailer record in statement on line 1')
+  error(header, `19${oldBalance.slice(2)}`, trailer).toThrow('Unknown account structure: 9')
+  error(header, oldBalance, part2, trailer).toThrow('Unexpected record on line 3')
+  error(header, oldBalance, trailer, newBalance).toThrow('after the trailer record on line 4')
+  error(header, oldBalance, movement, part2, trailer).toThrow('Record 22 on line 4 does not belong')
+  error(header, oldBalance, movement, information, trailer).toThrow(
+    'Information record on line 4 does not belong to the previous movement'
+  )
 })
 
 it('should parse the new balance', () => {
@@ -324,19 +419,8 @@ it('should parse the new balance', () => {
     )[0].balance.new
   ).toMatchInlineSnapshot(`
     {
-      "account": {
-        "country": "BE",
-        "currency": "EUR",
-        "extension_zone": "",
-        "number": "001548226815",
-        "qualification_code": "0",
-        "type": 0,
-        "type_description": "Belgian account number",
-      },
       "balance": -500012.1,
       "date": 2015-05-12T00:00:00.000Z,
-      "link_code": "0",
-      "record_identification": "8",
       "sequence_number": "225",
     }
   `)
@@ -353,13 +437,26 @@ it('should parse movement 2.1', () => {
     [
       {
         "amount": 1767.82,
-        "article_code": "1",
+        "bic": "",
+        "category_purpose": "",
         "communication": "112/4554/46812 813",
         "communication_type": "unstructured",
+        "counterparty": {
+          "account": {
+            "currency": "",
+            "number": "",
+          },
+          "name": "",
+        },
+        "customer_reference": "",
         "detail_sequence": "0000",
+        "details": [],
         "entry_date": 2014-12-25T00:00:00.000Z,
         "globalisation_code": "0",
-        "record_identification": "2",
+        "information": [],
+        "purpose": "",
+        "r_reason": "",
+        "r_transaction_type": "",
         "reference_number": "0001200002835",
         "sequence": "0001",
         "sequence_number": "214",
@@ -382,23 +479,48 @@ it('should parse movement 2.2', () => {
   expect(
     parse(
       statement(
+        '21000100000001200002835        0000000001767820251214001120000'.padEnd(115) +
+          '25121421401 0',
         '2200010000  ANOTHER MESSAGE                                           54875                       GEBCEEBB                   1 0'
       )
     )[0].movements
   ).toMatchInlineSnapshot(`
     [
       {
-        "article_code": "2",
+        "amount": 1767.82,
         "bic": "GEBCEEBB",
         "category_purpose": "",
         "communication": "ANOTHER MESSAGE",
+        "communication_type": "unstructured",
+        "counterparty": {
+          "account": {
+            "currency": "",
+            "number": "",
+          },
+          "name": "",
+        },
         "customer_reference": "54875",
         "detail_sequence": "0000",
+        "details": [],
+        "entry_date": 2014-12-25T00:00:00.000Z,
+        "globalisation_code": "0",
+        "information": [],
         "purpose": "",
         "r_reason": "",
         "r_transaction_type": "",
-        "record_identification": "2",
+        "reference_number": "0001200002835",
         "sequence": "0001",
+        "sequence_number": "214",
+        "transaction_code": {
+          "category": "000",
+          "category_description": "Net amount",
+          "family": "01",
+          "family_description": "Domestic or local SEPA credit transfers",
+          "transaction": "12",
+          "transaction_description": "<Unknown>",
+          "type": "0",
+        },
+        "value_date": 2014-12-25T00:00:00.000Z,
       },
     ]
   `)
@@ -408,14 +530,19 @@ it('should parse movement 2.3', () => {
   expect(
     parse(
       statement(
+        '21000100000001200002835        0000000001767820251214001120000'.padEnd(115) +
+          '25121421401 0',
         '2300010000BE54805480215856                  EURBVBA.BAKKER PIET                         MESSAGE                              0 1'
       )
     )[0].movements
   ).toMatchInlineSnapshot(`
     [
       {
-        "article_code": "3",
+        "amount": 1767.82,
+        "bic": "",
+        "category_purpose": "",
         "communication": "MESSAGE",
+        "communication_type": "unstructured",
         "counterparty": {
           "account": {
             "currency": "EUR",
@@ -423,9 +550,28 @@ it('should parse movement 2.3', () => {
           },
           "name": "BVBA.BAKKER PIET",
         },
+        "customer_reference": "",
         "detail_sequence": "0000",
-        "record_identification": "2",
+        "details": [],
+        "entry_date": 2014-12-25T00:00:00.000Z,
+        "globalisation_code": "0",
+        "information": [],
+        "purpose": "",
+        "r_reason": "",
+        "r_transaction_type": "",
+        "reference_number": "0001200002835",
         "sequence": "0001",
+        "sequence_number": "214",
+        "transaction_code": {
+          "category": "000",
+          "category_description": "Net amount",
+          "family": "01",
+          "family_description": "Domestic or local SEPA credit transfers",
+          "transaction": "12",
+          "transaction_description": "<Unknown>",
+          "type": "0",
+        },
+        "value_date": 2014-12-25T00:00:00.000Z,
       },
     ]
   `)
@@ -606,11 +752,13 @@ function parseStructuredInformation(communication: string) {
   let zones = communication.padEnd(73 + 105 + 90)
   let information = parse(
     statement(
+      '21000100000007500005482        0000000001767820251214004800000'.padEnd(115) +
+        '25121421400 1',
       `31000100010007500005482        004800001${zones.slice(0, 73)}${' '.repeat(12)}1 0`,
       `3200010001${zones.slice(73, 178)}${' '.repeat(10)}1 0`,
       `3300010001${zones.slice(178, 268)}${' '.repeat(25)}0 0`
     )
-  )[0].information[0]
+  )[0].movements[0].information[0]
 
   return information.communication as unknown as Record<string, unknown>
 }
@@ -681,8 +829,12 @@ it.each([
 
 it('should describe categories that cover multiple fees as a string', () => {
   let [information] = parse(
-    statement(`31000100010007500005482        002012020${' '.repeat(85)}0 0`)
-  )[0].information
+    statement(
+      '21000100000007500005482        0000000001767820251214004800000'.padEnd(115) +
+        '25121421400 1',
+      `31000100010007500005482        002012020${' '.repeat(85)}0 0`
+    )
+  )[0].movements[0].information
 
   expect(information).toMatchObject({
     transaction_code: {
@@ -704,24 +856,35 @@ it('should parse the trailer', () => {
       "credit_amount": 3967.22,
       "debit_amount": 16837.52,
       "number_of_records": 15,
-      "record_identification": "9",
     }
   `)
 })
 
 // Sample 4 is not included because it is corrupt: some of its columns are shifted
 it.each([
-  { file: 'sample1.cod', movements: 4, old: 17752.12, new: 17832.12 },
-  { file: 'sample2.cod', movements: 3, old: 25846, new: 23154.685 },
-  { file: 'sample3.cod', movements: 3, old: 99999.99, new: 99999.99 },
-  { file: 'sample5.cod', movements: 3, old: 4004.1, new: -500012.1 },
-  { file: 'sample6.cod', movements: 3, old: 4004.1, new: -500012.1 },
-  { file: 'sample7.cod', movements: 4, old: 17752.12, new: 17832.12 },
-  { file: 'sample8.cod', movements: 2, old: 1293.45, new: 648.56 },
-])('should parse $file', async ({ file, movements, ...balance }) => {
-  let [result] = parse(await readFile(path.resolve(__dirname, 'samples', file), 'utf8'))
+  { file: 'sample1.cod', movements: 4, details: 0, information: 4, old: 17752.12, new: 17832.12 },
+  { file: 'sample2.cod', movements: 1, details: 2, information: 9, old: 25846, new: 23154.685 },
+  { file: 'sample3.cod', movements: 1, details: 2, information: 0, old: 99999.99, new: 99999.99 },
+  { file: 'sample5.cod', movements: 3, details: 0, information: 2, old: 4004.1, new: -500012.1 },
+  { file: 'sample6.cod', movements: 3, details: 0, information: 2, old: 4004.1, new: -500012.1 },
+  { file: 'sample7.cod', movements: 1, details: 3, information: 4, old: 17752.12, new: 17832.12 },
+  { file: 'sample8.cod', movements: 2, details: 0, information: 0, old: 1293.45, new: 648.56 },
+])('should parse $file', async ({ file, ...expected }) => {
+  let contents = await readFile(path.resolve(__dirname, 'samples', file), 'utf8')
+  let [{ movements, balance }] = parse(contents)
+  let details = movements.flatMap((movement) => movement.details)
 
-  expect(result.movements).toHaveLength(movements)
-  expect(result.balance.old.balance).toBe(balance.old)
-  expect(result.balance.new.balance).toBe(balance.new)
+  expect({
+    movements: movements.length,
+    details: details.length,
+    information: [...movements, ...details].flatMap((movement) => movement.information).length,
+    old: balance.old.balance,
+    new: balance.new?.balance,
+  }).toEqual(expected)
+
+  // The details add up to the total
+  for (let movement of movements.filter((movement) => movement.details.length > 0)) {
+    let total = movement.details.reduce((total, detail) => total + detail.amount, 0)
+    expect(total).toBeCloseTo(movement.amount, 3)
+  }
 })

@@ -5,306 +5,190 @@
 import { match, __ } from './utils/match.ts'
 import { StringStream } from './utils/string-stream.ts'
 
-// A single file can contain multiple statements, each one starts with its own header record
-export function parse(coda: string) {
-  let statements: string[][] = []
+type Record = { line: string; lineNumber: number }
 
-  for (let line of coda.trim().split(/\r?\n/)) {
-    if (line[0] === '0' || statements.length === 0) statements.push([])
-    statements[statements.length - 1].push(line)
-  }
+export type Statement = ReturnType<typeof parseStatement>
+export type Information = ReturnType<typeof parseInformation>
+export interface Movement extends ReturnType<typeof parseMovement> {
+  // Additional information about this movement
+  information: Information[]
 
-  return statements.map((lines) => parseStatement(lines))
+  // When the amount of this movement is a total, the movements it consists of. These amounts are
+  // already included in the amount of this movement.
+  details: Movement[]
 }
 
-function parseStatement(lines: string[]) {
-  let result = {
-    header: {} as ReturnType<typeof parseHeader>,
-    balance: {
-      old: {} as ReturnType<typeof parseOldBalance>,
-      new: {} as ReturnType<typeof parseNewBalance>,
-    },
-    movements: [] as (
-      | ReturnType<typeof parseMovement21>
-      | ReturnType<typeof parseMovement22>
-      | ReturnType<typeof parseMovement23>
-    )[],
-    information: [] as (
-      | ReturnType<typeof parseAdditionalInformation31>
-      | ReturnType<typeof parseAdditionalInformation32>
-      | ReturnType<typeof parseAdditionalInformation33>
-    )[],
-    free_communications: [] as ReturnType<typeof parseFreeCommunication>[],
-    trailer: {} as ReturnType<typeof parseTrailer>,
+// A single file can contain multiple statements, each one starts with its own header record
+export function parse(coda: string) {
+  let statements: Record[][] = []
+
+  for (let [i, line] of coda.trim().split(/\r?\n/).entries()) {
+    if (line.trim() === '') continue
+
+    if (line[0] === '0') {
+      statements.push([])
+    } else if (statements.length === 0) {
+      throw new Error(`Expected a header record on line ${i + 1}`)
+    }
+
+    // Some tools strip trailing whitespace, but every record is 128 characters long
+    statements[statements.length - 1].push({ line: line.padEnd(128), lineNumber: i + 1 })
   }
 
-  let state = {
-    accountStructureData: null as null | number,
+  return statements.map((records) => parseStatement(records))
+}
+
+function parseStatement(records: Record[]) {
+  let header: ReturnType<typeof parseHeader> | null = null
+  let oldBalance: ReturnType<typeof parseOldBalance> | null = null
+  let newBalance: ReturnType<typeof parseNewBalance> | null = null
+  let movements: Movement[] = []
+  let freeCommunications: ReturnType<typeof parseFreeCommunication>[] = []
+  let trailer: ReturnType<typeof parseTrailer> | null = null
+
+  // The last movement, this can be a detail of another movement
+  let current: Movement | null = null
+
+  // Movements and information records are split in multiple parts. Part 1 is always present, parts 2
+  // and 3 are optional but directly follow the previous part.
+  let position = 0
+  function takePart(type: string) {
+    let line = records[position + 1]?.line
+    if (!line?.startsWith(type)) return null
+
+    position += 1
+
+    // Both the sequence number and detail number must be the same
+    if (line.slice(2, 10) !== records[position - 1].line.slice(2, 10)) {
+      throw new Error(
+        `Record ${type} on line ${records[position].lineNumber} does not belong to the previous record`
+      )
+    }
+
+    return line
   }
 
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i]
+  for (; position < records.length; position++) {
+    let { line, lineNumber } = records[position]
 
-    switch (line[0]) {
-      // 0 = header record;
-      case '0':
-        Object.assign(result, {
-          header: parseHeader(new StringStream(line)),
-        })
+    if (trailer !== null) {
+      throw new Error(`Unexpected record after the trailer record on line ${lineNumber}`)
+    }
+
+    // Movement and information records consist of multiple parts
+    switch (line[0] === '2' || line[0] === '3' ? line.slice(0, 2) : line[0]) {
+      // 0 = header record
+      case '0': {
+        header = parseHeader(new StringStream(line))
         break
+      }
 
-      // 1 = old balance;
-      case '1':
-        state.accountStructureData = Number(line[1])
-        Object.assign(result, {
-          balance: Object.assign(result.balance, {
-            old: parseOldBalance(line),
-          }),
-        })
+      // 1 = old balance
+      case '1': {
+        oldBalance = parseOldBalance(line)
         break
+      }
 
-      // 2 = movement;
-      //
-      // Part 1 is always mentioned
-      // Parts 2 and 3 will be mentioned if necessary.
-      case '2':
-        if (line.startsWith('21')) {
-          result.movements.push(parseMovement21(line))
-        } else if (line.startsWith('22')) {
-          result.movements.push(parseMovement22(line))
-        } else if (line.startsWith('23')) {
-          result.movements.push(parseMovement23(line))
+      // 2 = movement
+      case '21': {
+        let previous: Movement | null = current
+        current = {
+          ...parseMovement(line, takePart('22'), takePart('23')),
+          information: [],
+          details: [],
+        }
+
+        let parent = movements.at(-1)
+        if (
+          parent?.sequence === current.sequence &&
+          parent.detail_sequence === '0000' &&
+          // After detail 9999, the detail number starts at 0000 again
+          (current.detail_sequence !== '0000' || previous?.detail_sequence === '9999')
+        ) {
+          // Type 9 is a detail of type 7, which can be a detail itself
+          let last = parent.details.at(-1)
+          if (current.transaction_code.type === '9' && last?.transaction_code.type === '7') {
+            parent = last
+          }
+
+          parent.details.push(current)
+        } else {
+          movements.push(current)
         }
         break
+      }
 
-      // 3 = additional information
-      case '3':
-        if (line.startsWith('31')) {
-          result.information.push(parseAdditionalInformation31(line))
-        } else if (line.startsWith('32')) {
-          result.information.push(parseAdditionalInformation32(line))
-        } else if (line.startsWith('33')) {
-          result.information.push(parseAdditionalInformation33(line))
+      // 3 = additional information about the movement that precedes it
+      case '31': {
+        let information = parseInformation(line, takePart('32'), takePart('33'))
+        if (information.sequence !== current?.sequence) {
+          throw new Error(
+            `Information record on line ${lineNumber} does not belong to the previous movement`
+          )
         }
+        current.information.push(information)
         break
+      }
 
       // 8 = new balance
-      case '8':
-        Object.assign(result, {
-          balance: Object.assign(result.balance, {
-            new: parseNewBalance(line, state.accountStructureData),
-          }),
-        })
+      case '8': {
+        newBalance = parseNewBalance(line)
         break
+      }
 
-      // (4) = free communications
-      case '4':
-        result.free_communications.push(parseFreeCommunication(line))
+      // 4 = free communication
+      case '4': {
+        let communication = parseFreeCommunication(line)
+
+        // The link code is also set when a different free communication is following, only the ones
+        // with the same sequence number belong together.
+        while (records[position + 1]?.line.startsWith(`4 ${communication.sequence}`)) {
+          position += 1
+          communication.text += parseFreeCommunication(records[position].line).text
+        }
+
+        communication.text = communication.text.trim().replace(/\s{2,}/g, ' ')
+        freeCommunications.push(communication)
         break
+      }
 
       // 9 = trailer record
-      case '9':
-        Object.assign(result, {
-          trailer: parseTrailer(line),
-        })
+      case '9': {
+        trailer = parseTrailer(line)
         break
+      }
 
-      default:
-        throw new Error('Unknown record type')
+      default: {
+        throw new Error(`Unexpected record on line ${lineNumber}: "${line.trim()}"`)
+      }
     }
   }
 
-  // Merge movement records
-  {
-    let drop = []
-    for (let i = 0; i < result.movements.length; i++) {
-      let movement = result.movements[i]
+  let firstLine = records[0].lineNumber
+  if (header === null) throw new Error(`Missing header record in statement on line ${firstLine}`)
+  if (oldBalance === null) throw new Error(`Missing old balance in statement on line ${firstLine}`)
+  if (trailer === null) throw new Error(`Missing trailer record in statement on line ${firstLine}`)
 
-      if (movement.article_code === '1') {
-        while (movement.next_code === '1') {
-          i += 1
+  return {
+    header,
+    account: oldBalance.account,
+    balance: {
+      old: oldBalance.balance,
 
-          if (result.movements[i]) {
-            drop.push(result.movements[i])
-
-            Object.assign(movement, result.movements[i], {
-              communication: movement.communication + result.movements[i].communication,
-            })
-          }
-
-          // File might be corrupt, expected a next movement record but none was found
-          else {
-            break
-          }
-        }
-
-        // All other movement records (if any) are merged with the current one, time to parse the
-        // communication itself.
-        // @ts-expect-error TypeScript doesn't like this
-        movement.communication = parseCommunicationMovement(
-          movement.communication,
-
-          // @ts-expect-error TypeScript doesn't like this
-          movement.communication_type
-        )
-      }
-
-      if (typeof movement.communication === 'string') {
-        movement.communication = movement.communication.trim().replace(/\s{2,}/g, ' ')
-      }
-    }
-
-    // These movements were merged, remove them from the result
-    for (let movement of drop.splice(0)) {
-      result.movements.splice(result.movements.indexOf(movement), 1)
-    }
+      // An empty file (without movements) doesn't have a new balance
+      new: newBalance,
+    },
+    movements,
+    free_communications: freeCommunications,
+    trailer,
   }
-
-  // Merge information records
-  {
-    let drop = []
-    for (let i = 0; i < result.information.length; i++) {
-      let information = result.information[i]
-
-      if (information.article_code === '1') {
-        while (information.next_code === '1') {
-          i += 1
-
-          if (result.information[i]) {
-            drop.push(result.information[i])
-
-            Object.assign(information, result.information[i], {
-              communication: information.communication + result.information[i].communication,
-            })
-          }
-
-          // File might be corrupt, expected a next information record but none was found
-          else {
-            break
-          }
-        }
-
-        // All other information records (if any) are merged with the current one, time to parse the
-        // communication itself.
-        // @ts-expect-error TypeScript doesn't like this
-        information.communication = parseCommunicationDetail(
-          information.communication,
-
-          // @ts-expect-error TypeScript doesn't like this
-          information.communication_type
-        )
-      }
-
-      if (typeof information.communication === 'string') {
-        information.communication = information.communication.trim().replace(/\s{2,}/g, ' ')
-      }
-    }
-
-    // These information records were merged, remove them from the result
-    for (let information of drop.splice(0)) {
-      result.information.splice(result.information.indexOf(information), 1)
-    }
-  }
-
-  // Merge free communication records
-  {
-    let drop = []
-    for (let i = 0; i < result.free_communications.length; i++) {
-      let communication = result.free_communications[i]
-
-      // The link code is also set when a different free communication is following, only the ones with
-      // the same sequence number belong together.
-      while (
-        communication.link_code === '1' &&
-        result.free_communications[i + 1]?.sequence === communication.sequence
-      ) {
-        i += 1
-        drop.push(result.free_communications[i])
-
-        Object.assign(communication, result.free_communications[i], {
-          text: communication.text + result.free_communications[i].text,
-        })
-      }
-
-      // All other free communication records (if any) are merged with the current one, time to
-      // parse the communication itself.
-      communication.text = communication.text.trim().replace(/\s{2,}/g, ' ')
-    }
-
-    // These movements were merged, remove them from the result
-    for (let communication of drop.splice(0)) {
-      result.free_communications.splice(result.free_communications.indexOf(communication), 1)
-    }
-  }
-
-  // Cleanup unnecesary fields
-  {
-    for (let record of result.movements) {
-      // Cleanup next codes
-      // @ts-expect-error TypeScript doesn't like this
-      delete record['next_code']
-
-      // Cleanup link codes
-      // @ts-expect-error TypeScript doesn't like this
-      delete record['link_code']
-    }
-
-    for (let record of result.information) {
-      // Cleanup next codes
-      // @ts-expect-error TypeScript doesn't like this
-      delete record['next_code']
-
-      // Cleanup link codes
-      // @ts-expect-error TypeScript doesn't like this
-      delete record['link_code']
-    }
-
-    for (let record of result.free_communications) {
-      // Cleanup link codes
-      // @ts-expect-error TypeScript doesn't like this
-      delete record['link_code']
-    }
-  }
-
-  // Move information records to the correct movement record
-  {
-    // An information record can belong to multiple movements, but should only be dropped once
-    let drop = new Set<(typeof result.information)[number]>()
-    for (let i = 0; i < result.information.length; i++) {
-      let information = result.information[i]
-
-      for (let movement of result.movements) {
-        if (
-          movement.sequence === information.sequence &&
-          // @ts-expect-error TypeScript doesn't like this
-          movement.reference_number === information.reference_number
-        ) {
-          // @ts-expect-error TypeScript doesn't like this
-          movement.information = movement.information ?? []
-          // @ts-expect-error TypeScript doesn't like this
-          movement.information.push(information)
-          drop.add(information)
-        }
-      }
-    }
-
-    // These information records were merged, remove them from the result
-    for (let record of drop) {
-      result.information.splice(result.information.indexOf(record), 1)
-    }
-  }
-
-  return result
 }
 
 // Header record 0
 function parseHeader(stream: StringStream) {
   return {
-    // Record identification = 0
-    record_identification: stream.take(1),
-
     // Creation date (DDMMYY) - Repairing or duplicating does not alter the original creation date.
-    date: parseDate(stream.skip(4).take(6)),
+    date: parseDate(stream.skip(1 + 4).take(6)),
 
     // Bank identification number or zeros
     bank_identification_number: stream.take(3),
@@ -316,7 +200,7 @@ function parseHeader(stream: StringStream) {
     duplicate: stream.take(1) === Duplicate,
 
     // File reference as determined by the bank or blank
-    file_reference: stream.skip(7).take(10),
+    file_reference: stream.skip(7).take(10).trim(),
 
     account: {
       // Name addressee
@@ -346,9 +230,6 @@ function parseHeader(stream: StringStream) {
 // Data record - "old balance" 1
 function parseOldBalance(line: string) {
   return {
-    // Record identification = 1
-    record_identification: line[0],
-
     account: {
       // Name of the account holder
       name: line.slice(64, 90).trim(),
@@ -370,47 +251,49 @@ function parseOldBalance(line: string) {
       ),
     },
 
-    // Sequence number statement of account on paper or Julian date or zeros.
-    //
-    // This number may be different from the number specified in the ‘new balance’ record (contact
-    // your bank for concrete specifications).
-    //
-    // In case of a non-Belgian account number: last 3 positions of the first part of the statement
-    // of account number
-    sequence_number: line.slice(2, 5),
+    balance: {
+      // Sequence number statement of account on paper or Julian date or zeros.
+      //
+      // This number may be different from the number specified in the ‘new balance’ record (contact
+      // your bank for concrete specifications).
+      //
+      // In case of a non-Belgian account number: last 3 positions of the first part of the statement
+      // of account number
+      sequence_number: line.slice(2, 5),
 
-    // Old balance sign:
-    //
-    // 0 = credit
-    // 1 = debit
+      // Old balance sign:
+      //
+      // 0 = credit
+      // 1 = debit
 
-    // Old balance
-    //
-    // (12 pos. + 3 decimals)
-    balance:
-      (Number(line.slice(43, 58)) *
-        match(line[42], {
-          [Sign.Credit]: 1,
-          [Sign.Debit]: -1,
-        })) /
-      1_000,
+      // Old balance
+      //
+      // (12 pos. + 3 decimals)
+      balance:
+        (Number(line.slice(43, 58)) *
+          match(line[42], {
+            [Sign.Credit]: 1,
+            [Sign.Debit]: -1,
+          })) /
+        1_000,
 
-    // Old balance date (DDMMYY)
-    //
-    // In an empty file, this will be the ‘new balance’ date of the latest file including movement.
-    // This date will be changed only after the next file including movement.
-    //
-    // As for separate applications, this field contains the creation date of the previous file.
-    date: parseDate(line.slice(58, 64)),
+      // Old balance date (DDMMYY)
+      //
+      // In an empty file, this will be the ‘new balance’ date of the latest file including movement.
+      // This date will be changed only after the next file including movement.
+      //
+      // As for separate applications, this field contains the creation date of the previous file.
+      date: parseDate(line.slice(58, 64)),
 
-    // Sequence number of the coded statement of account or zeros.
-    //
-    // Each year, this number starts at 001 and will be increased by 1 each time a file with or
-    // without movement is created.
-    //
-    // As for a non-Belgian account number: last 3 positions of the first part of the statement of
-    // account number
-    coda_sequence_number: line.slice(125, 128),
+      // Sequence number of the coded statement of account or zeros.
+      //
+      // Each year, this number starts at 001 and will be increased by 1 each time a file with or
+      // without movement is created.
+      //
+      // As for a non-Belgian account number: last 3 positions of the first part of the statement of
+      // account number
+      coda_sequence_number: line.slice(125, 128),
+    },
   }
 }
 
@@ -470,18 +353,20 @@ function parseAccount(structure: number, line: string) {
         number: stream.take(34).trim(),
         currency: stream.take(3).trim(),
       }
+
+    default:
+      throw new Error(`Unknown account structure: ${structure}`)
   }
 }
 
-// 2.1 Movement record
-function parseMovement21(line: string) {
+// Data record 2.1, 2.2 and 2.3 - "movement record"
+function parseMovement(line: string, optionalPart2: string | null, optionalPart3: string | null) {
+  // Everything in an omitted part is blank
+  let part2 = optionalPart2 ?? ' '.repeat(128)
+  let part3 = optionalPart3 ?? ' '.repeat(128)
+  let [accountNumber = '', accountCurrency = ''] = part3.slice(10, 47).trim().split(/\s+/g) ?? []
+
   return {
-    // Record identification = 2
-    record_identification: line[0],
-
-    // Article code = 1
-    article_code: line[1],
-
     // Continuous sequence number
     //
     // Starts at 0001 and is increased by 1 for each movement record referring to another movement
@@ -506,8 +391,12 @@ function parseMovement21(line: string) {
 
     // Amount: 12 pos. + 3 decimals
     amount:
-      (Number(line.slice(32, 47)) * (line[31] === Sign.Credit ? 1 : -1),
-      Number(line.slice(32, 47)) * (line[31] === Sign.Credit ? 1 : -1)) / 1_000,
+      (Number(line.slice(32, 47)) *
+        match(line[31], {
+          [Sign.Credit]: 1,
+          [Sign.Debit]: -1,
+        })) /
+      1_000,
 
     // Value date or 000000 if not known (DDMMYY)
     value_date: line.slice(47, 53) === UnknownDate ? null : parseDate(line.slice(47, 53)),
@@ -529,7 +418,10 @@ function parseMovement21(line: string) {
     // - if pos. 62 = 0 free communication in pos. 63 up to 115
     // - if pos. 62 = 1 type of structured communication in pos. 63 up to 65, and communication as
     //   of pos. 66 (see enclosure III)
-    communication: line.slice(62, 115),
+    communication: parseCommunicationMovement(
+      line.slice(62, 115) + part2.slice(10, 63) + part3.slice(82, 125),
+      line[61]
+    ),
 
     // Entry date DDMMYY
     entry_date: parseDate(line.slice(115, 121)),
@@ -545,43 +437,11 @@ function parseMovement21(line: string) {
     // Marks the beginning and end of a globalisation for each hierarchy level.
     globalisation_code: line[124],
 
-    // Next code:
-    //
-    // 0 = no record 2 or 3 with record identification 2 is following
-    // 1 = a record 2 or 3 with record identification 2 is following
-    next_code: line[125],
-
-    // Link code with next data record:
-    //
-    // 0 = no information record is following (data record 3)
-    // 1 = an information record is following
-    link_code: line[127],
-  }
-}
-
-// Data record 2.2 - "movement record"
-function parseMovement22(line: string) {
-  return {
-    // Record identification = 2
-    record_identification: line[0],
-
-    // Article code = 2
-    article_code: line[1],
-
-    // Continuous sequence number
-    sequence: line.slice(2, 6),
-
-    // Detail number
-    detail_sequence: line.slice(6, 10),
-
-    // Communication (ctd.)
-    communication: line.slice(10, 63),
-
     // Customer reference or blank: see 7.8
-    customer_reference: line.slice(63, 98).trim(),
+    customer_reference: part2.slice(63, 98).trim(),
 
     // BIC (8 or 11 characters) of the counterparty's bank or blank
-    bic: line.slice(98, 109).trim(),
+    bic: part2.slice(98, 109).trim(),
 
     // Type of R-transaction or blank
     // 1 : Reject
@@ -589,7 +449,7 @@ function parseMovement22(line: string) {
     // 3 : Refund
     // 4 : Reversal
     // 5 : Cancellation
-    r_transaction_type: line[112].trim(),
+    r_transaction_type: part2[112].trim(),
 
     // ISO Reason Return Code or blanks
     //
@@ -597,43 +457,13 @@ function parseMovement22(line: string) {
     // http://www.iso20022.org/external_code_list.page
     //
     // EPC Guidance on reason codes for SDD R-transactions
-    r_reason: line.slice(113, 117).trim(),
+    r_reason: part2.slice(113, 117).trim(),
 
     // "CategoryPurpose": see 7.6
-    category_purpose: line.slice(117, 121).trim(),
+    category_purpose: part2.slice(117, 121).trim(),
 
     // "Purpose": see 7.6
-    purpose: line.slice(121, 125).trim(),
-
-    // Next code:
-    //
-    // 0 = no record 3 with record identification 2 is following
-    // 1 = a record 3 with record identification 2 is following
-    next_code: line[125],
-
-    // Link code with next data record:
-    //
-    // 0 = no information record is following (data record 3)
-    // 1 = an information record is following
-    link_code: line[127],
-  }
-}
-
-// Data record 2.3 - "movement record"
-function parseMovement23(line: string) {
-  let [accountNumber = '', accountCurrency = ''] = line.slice(10, 47).trim().split(/\s+/g) ?? []
-  return {
-    // Record identification = 2
-    record_identification: line[0],
-
-    // Article code = 3
-    article_code: line[1],
-
-    // Continuous sequence number
-    sequence: line.slice(2, 6),
-
-    // Detail number
-    detail_sequence: line.slice(6, 10),
+    purpose: part2.slice(121, 125).trim(),
 
     counterparty: {
       // Counterparty's account number and currency code or blank
@@ -643,32 +473,22 @@ function parseMovement23(line: string) {
       },
 
       // Counterparty's name
-      name: line.slice(47, 82).trim(),
+      name: part3.slice(47, 82).trim(),
     },
-
-    // Communication (ctd.)
-    communication: line.slice(82, 125),
-
-    // Next code: always 0
-    next_code: line[125],
-
-    // Link code with next data record:
-    //
-    // 0 = no information code is following (data record 3)
-    // 1 = an information record is following
-    link_code: line[127],
   }
 }
 
-// Data record 3.1 - "information record"
-function parseAdditionalInformation31(line: string) {
+// Data record 3.1, 3.2 and 3.3 - "information record"
+function parseInformation(
+  line: string,
+  optionalPart2: string | null,
+  optionalPart3: string | null
+) {
+  // Everything in an omitted part is blank
+  let part2 = optionalPart2 ?? ' '.repeat(128)
+  let part3 = optionalPart3 ?? ' '.repeat(128)
+
   return {
-    // Record identification = 3
-    record_identification: line[0],
-
-    // Article code = 1
-    article_code: line[1],
-
     // Continuous sequence number: must be identical to the continuous sequence number of the
     // movement record to which the information record refers.
     sequence: line.slice(2, 6),
@@ -697,89 +517,16 @@ function parseAdditionalInformation31(line: string) {
     // - if pos. 40 = 0 free communication in pos. 41 to 113
     // - if pos. 40 = 1 type of structured communication in pos. 41 to 43 and actual communication
     //   as of pos. 44 (see enclosure III)
-    communication: line.slice(40, 113),
-
-    // Next code:
-    //
-    // 0 = no record 2 with record identification 3 is following
-    // 1 = a record 2 with record identification 3 is following
-    next_code: line[125],
-
-    // Link code with next data record:
-    //
-    // 0 = no information record is following (data record 3)
-    // 1 = an information record is following
-    link_code: line[127],
-  }
-}
-
-// Data record 3.2 - "information record"
-function parseAdditionalInformation32(line: string) {
-  return {
-    // Record identification = 3
-    record_identification: line[0],
-
-    // Article code = 2
-    article_code: line[1],
-
-    // Continuous sequence number
-    sequence: line.slice(2, 6),
-
-    // Detail number
-    detail_sequence: line.slice(6, 10),
-
-    // Communication (ctd.)
-    communication: line.slice(10, 115),
-
-    // Next code:
-    //
-    // 0 = no record 3 with record identification 3 is following
-    // 1 = a record 3 with record identification 3 is following
-    next_code: line[125],
-
-    // Link code with next data record:
-    //
-    // 0 = no information record is following (data record 3)
-    // 1 = an information record is following
-    link_code: line[127],
-  }
-}
-
-// Data record 3.3 - "information record"
-function parseAdditionalInformation33(line: string) {
-  return {
-    // Record identification = 3
-    record_identification: line[0],
-
-    // Article code = 3
-    article_code: line[1],
-
-    // Continuous sequence number
-    sequence: line.slice(2, 6),
-
-    // Detail number
-    detail_sequence: line.slice(6, 10),
-
-    // Communication (ctd.)
-    communication: line.slice(10, 100),
-
-    // Next code: always 0
-    next_code: line[125],
-
-    // Link code with next data record:
-    //
-    // 0 = no information record is following (data record 3)
-    // 1 = an information record is following
-    link_code: line[127],
+    communication: parseCommunicationDetail(
+      line.slice(40, 113) + part2.slice(10, 115) + part3.slice(10, 100),
+      line[39]
+    ),
   }
 }
 
 // Data record 8 - "new balance"
-function parseNewBalance(line: string, accountStructureData: number | null) {
+function parseNewBalance(line: string) {
   return {
-    // Record identification = 8
-    record_identification: line[0],
-
     // Sequence number statement of account on paper or Julian date or zeros: This number may be
     // different from the number specified in the ‘old balance’ record.
     //
@@ -788,25 +535,6 @@ function parseNewBalance(line: string, accountStructureData: number | null) {
     // As for a non-Belgian account number: last 3 positions of the first part of the statement of
     // account number.
     sequence_number: line.slice(1, 4),
-
-    // Account number and currency code (see 7.5)
-    account:
-      accountStructureData === null
-        ? {}
-        : {
-            ...parseAccount(
-              // Account structure: Position 2 of the type 1 data record (old balance)
-              //
-              // 0 = Belgian account number
-              // 1 = foreign account number
-              // 2 = IBAN of the Belgian account number
-              // 3 = IBAN of the foreign account number
-              accountStructureData,
-
-              // Account number and currency code (see 7.5)
-              line.slice(4, 41)
-            ),
-          },
 
     // New balance sign:
     //
@@ -826,21 +554,12 @@ function parseNewBalance(line: string, accountStructureData: number | null) {
 
     // New balance date (DDMMYY)
     date: parseDate(line.slice(57, 63)),
-
-    // Link code with next data record:
-    //
-    // 0 = no free communication is following (data record 4)
-    // 1 = a free communication is following
-    link_code: line[127],
   }
 }
 
 // Data record 4 - "free communication"
 function parseFreeCommunication(line: string) {
   return {
-    // Record identification = 4
-    record_identification: line[0],
-
     // Continuous sequence number: starts at 0001 and is increased by 1 for each record referring to
     // another 'free communication'
     sequence: line.slice(2, 6),
@@ -851,21 +570,12 @@ function parseFreeCommunication(line: string) {
 
     // Text of the free communication
     text: line.slice(32, 112),
-
-    // Link code with the next data record:
-    //
-    // 0 = no free communication is following
-    // 1 = a free communication is following
-    link_code: line[127],
   }
 }
 
 // Trailer record 9
 function parseTrailer(line: string) {
   return {
-    // Record identification = 9
-    record_identification: line[0],
-
     // Number of records 1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 and 8
     number_of_records: Number(line.slice(16, 22)),
 
@@ -1551,17 +1261,16 @@ function parseTransactionCode(input: string) {
 // - if pos. 40 = 0 free communication in pos. 41 to 113
 // - if pos. 40 = 1 type of structured communication in pos. 41 to 43 and actual communication
 //   as of pos. 44 (see enclosure III)
-function parseCommunicationDetail(line: string, type: 'structured' | 'unstructured') {
+function parseCommunicationDetail(line: string, type: string) {
   let stream = new StringStream(line)
 
   switch (type) {
     // None or unstructured
-    case 'unstructured':
-      return line
-    // return stream.take(73)
+    case '0':
+      return line.trim().replace(/\s{2,}/g, ' ')
 
     // Structured
-    case 'structured': {
+    case '1': {
       switch (stream.take(3)) {
         // Data concerning the counterparty
         case '001':
@@ -1848,17 +1557,16 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
   }
 }
 
-function parseCommunicationMovement(line: string, type: 'structured' | 'unstructured') {
+function parseCommunicationMovement(line: string, type: string) {
   let stream = new StringStream(line)
 
   switch (type) {
     // None or unstructured
-    case 'unstructured':
-      return line
-    // return stream.take(53)
+    case '0':
+      return line.trim().replace(/\s{2,}/g, ' ')
 
     // Structured
-    case 'structured':
+    case '1':
       let structuredType = Number(stream.take(3))
       switch (structuredType) {
         // Payment with a structured format communication applying the ISO standard 11649: Structured
