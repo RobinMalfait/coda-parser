@@ -257,7 +257,8 @@ export function parse(coda: string) {
 
   // Move information records to the correct movement record
   {
-    let drop = []
+    // An information record can belong to multiple movements, but should only be dropped once
+    let drop = new Set<(typeof result.information)[number]>()
     for (let i = 0; i < result.information.length; i++) {
       let information = result.information[i]
 
@@ -271,13 +272,13 @@ export function parse(coda: string) {
           movement.information = movement.information ?? []
           // @ts-expect-error TypeScript doesn't like this
           movement.information.push(information)
-          drop.push(information)
+          drop.add(information)
         }
       }
     }
 
     // These information records were merged, remove them from the result
-    for (let record of drop.splice(0)) {
+    for (let record of drop) {
       result.information.splice(result.information.indexOf(record), 1)
     }
   }

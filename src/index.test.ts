@@ -241,6 +241,30 @@ it('should not merge different free communications', () => {
   ])
 })
 
+it('should keep information records that do not belong to a movement', () => {
+  let movement = (detail: string) =>
+    `210001${detail}${'REF-1'.padEnd(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 1`
+  let information = (sequence: string, reference: string, text: string) =>
+    `31${sequence}0002${reference.padEnd(21)}001120000${text.padEnd(73)}${' '.repeat(12)}0 0`
+
+  let result = parse(
+    [
+      // Both movements have the same sequence and reference number, therefore the information record
+      // belongs to both of them
+      movement('0000'),
+      movement('0001'),
+      information('0001', 'REF-1', 'MATCHED'),
+      information('0002', 'REF-2', 'UNMATCHED'),
+    ].join('\n')
+  )
+
+  expect(result.movements).toMatchObject([
+    { information: [{ communication: 'MATCHED' }] },
+    { information: [{ communication: 'MATCHED' }] },
+  ])
+  expect(result.information).toMatchObject([{ communication: 'UNMATCHED' }])
+})
+
 it('should parse the new balance', () => {
   expect(
     parse(
