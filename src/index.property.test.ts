@@ -41,7 +41,39 @@ function toAmount(thousandths: number) {
 }
 let amount = fc.integer({ min: -(10 ** 15 - 1), max: 10 ** 15 - 1 }).map(toAmount)
 
+// Account number and currency code, the layout depends on the account structure
+let account = fc.oneof(
+  fc
+    .record({
+      number: digits(12),
+      qualification_code: digits(1),
+      country: fc.constantFrom('BE', ''),
+      extension_zone: text(15),
+    })
+    .map((value) => ({
+      type: 0,
+      zone: `${value.number} EUR${value.qualification_code}${value.country.padEnd(2)}   ${value.extension_zone.padEnd(15)}`,
+      value: { ...value, currency: 'EUR' },
+    })),
+  fc
+    .tuple(fc.constantFrom(1, 2, 3), fc.stringMatching(/^[A-Z0-9]{1,31}$/))
+    .map(([type, number]) => ({
+      type,
+      zone: `${number.padEnd(34)}USD`,
+      value: { number, currency: 'USD' },
+    }))
+)
+
 let transaction = fc.record({
+  entry_date: date,
+  code: digits(2 + 2 + 3),
+  sequence_number: digits(3),
+  globalisation_code: digits(1),
+  bic: text(11),
+  r_transaction_type: fc.constantFrom('', '1', '2', '3', '4', '5'),
+  r_reason: text(4),
+  category_purpose: text(4),
+  purpose: text(4),
   amount: fc.integer({ min: -(10 ** 14), max: 10 ** 14 }).map(toAmount),
   date,
   reference: text(21),
@@ -68,11 +100,22 @@ let movement = fc.record({
 let statement = fc
   .record({
     date,
+    bank: digits(3),
+    duplicate: fc.boolean(),
+    file_reference: text(10),
+    addressee: text(26),
+    bic: text(11),
+    identification_number: digits(11),
+    external_application_code: digits(5),
+    transaction_reference: text(16),
+    related_reference: text(16),
+    account,
     name: text(26),
-    number: digits(12),
-    sequence: digits(3),
-    old: amount,
-    new: amount,
+    description: text(35),
+    coda_sequence: digits(3),
+    old: fc.record({ amount, date, sequence: digits(3) }),
+    // An empty file doesn't have a new balance
+    new: fc.option(fc.record({ amount, date, sequence: digits(3) })),
     // The sum of all amounts has to fit in the trailer record
     movements: fc.array(movement, { maxLength: 4 }),
     messages: fc.array(text(80 * 3), { maxLength: 3 }),
@@ -83,24 +126,29 @@ let statement = fc
         1: '0',
         2: '0000',
         6: input.date.zone,
-        12: '000',
+        12: input.bank,
         15: '05',
-        35: input.name.padEnd(26),
-        72: '0'.repeat(11),
-        84: '00000',
+        17: input.duplicate ? 'D' : ' ',
+        25: input.file_reference.padEnd(10),
+        35: input.addressee.padEnd(26),
+        61: input.bic.padEnd(11),
+        72: input.identification_number,
+        84: input.external_application_code,
+        89: input.transaction_reference.padEnd(16),
+        105: input.related_reference.padEnd(16),
         128: '2',
       }),
       record({
         1: '1',
-        2: '0',
-        3: input.sequence,
-        6: input.number,
-        19: 'EUR',
-        43: input.old.sign,
-        44: input.old.zone,
-        59: input.date.zone,
+        2: `${input.account.type}`,
+        3: input.old.sequence,
+        6: input.account.zone,
+        43: input.old.amount.sign,
+        44: input.old.amount.zone,
+        59: input.old.date.zone,
         65: input.name.padEnd(26),
-        126: input.sequence,
+        91: input.description.padEnd(35),
+        126: input.coda_sequence,
       }),
     ]
 
@@ -111,7 +159,16 @@ let statement = fc
       // Writes all records of a single transaction, and returns what we expect to parse
       function write(type: string, input: (typeof movement)['transaction'], details: unknown[]) {
         let id = { 1: '2', 3: sequence, 7: `${detail++}`.padStart(4, '0') }
-        let part2 = input.communication.length > 53 || input.customer_reference !== ''
+        let part2 =
+          input.communication.length > 53 ||
+          [
+            input.customer_reference,
+            input.bic,
+            input.r_transaction_type,
+            input.r_reason,
+            input.category_purpose,
+            input.purpose,
+          ].some((value) => value !== '')
         let part3 =
           input.communication.length > 106 ||
           Object.values(input.counterparty).some((value) => value !== '')
@@ -125,12 +182,12 @@ let statement = fc
             32: input.amount.sign,
             33: input.amount.zone,
             48: input.date.zone,
-            54: `${type}0150000`,
+            54: `${type}${input.code}`,
             62: '0',
             63: input.communication.slice(0, 53).padEnd(53),
-            116: input.date.zone,
-            122: '000',
-            125: '0',
+            116: input.entry_date.zone,
+            122: input.sequence_number,
+            125: input.globalisation_code,
             126: part2 || part3 ? '1' : '0',
             128: part2 || part3 ? '0' : link,
           })
@@ -142,6 +199,11 @@ let statement = fc
               2: '2',
               11: input.communication.slice(53, 106).padEnd(53),
               64: input.customer_reference.padEnd(35),
+              99: input.bic.padEnd(11),
+              113: input.r_transaction_type.padEnd(1),
+              114: input.r_reason.padEnd(4),
+              118: input.category_purpose.padEnd(4),
+              122: input.purpose.padEnd(4),
               126: part3 ? '1' : '0',
               128: part3 ? '0' : link,
             })
@@ -171,7 +233,7 @@ let statement = fc
               ...id,
               2: '1',
               11: input.reference.padEnd(21),
-              32: `${type}0150000`,
+              32: `${type}${input.code}`,
               40: '0',
               41: zones[0].padEnd(73),
               126: zones[1] ? '1' : '0',
@@ -198,6 +260,20 @@ let statement = fc
           sequence,
           amount: input.amount.value,
           value_date: input.date.value,
+          entry_date: input.entry_date.value,
+          transaction_code: {
+            type,
+            family: input.code.slice(0, 2),
+            transaction: input.code.slice(2, 4),
+            category: input.code.slice(4),
+          },
+          sequence_number: input.sequence_number,
+          globalisation_code: input.globalisation_code,
+          bic: input.bic,
+          r_transaction_type: input.r_transaction_type,
+          r_reason: input.r_reason,
+          category_purpose: input.category_purpose,
+          purpose: input.purpose,
           reference_number: input.reference,
           communication: { type: 'unstructured', value: input.communication },
           customer_reference: input.customer_reference,
@@ -223,18 +299,19 @@ let statement = fc
       return expected
     })
 
-    lines.push(
-      record({
-        1: '8',
-        2: input.sequence,
-        5: input.number,
-        18: 'EUR',
-        42: input.new.sign,
-        43: input.new.zone,
-        58: input.date.zone,
-        128: input.messages.length > 0 ? '1' : '0',
-      })
-    )
+    if (input.new !== null) {
+      lines.push(
+        record({
+          1: '8',
+          2: input.new.sequence,
+          5: input.account.zone,
+          42: input.new.amount.sign,
+          43: input.new.amount.zone,
+          58: input.new.date.zone,
+          128: input.messages.length > 0 ? '1' : '0',
+        })
+      )
+    }
 
     input.messages.forEach((message, i) => {
       let zones = message.match(/.{1,80}/g) ?? ['']
@@ -269,10 +346,38 @@ let statement = fc
     return {
       lines,
       expected: {
-        header: { date: input.date.value, account: { name: input.name } },
+        header: {
+          date: input.date.value,
+          bank_identification_number: input.bank,
+          duplicate: input.duplicate,
+          file_reference: input.file_reference,
+          account: {
+            name: input.addressee,
+            bic: input.bic,
+            identification_number: input.identification_number,
+          },
+          external_application_code: input.external_application_code,
+          transaction_reference: input.transaction_reference,
+          related_reference: input.related_reference,
+        },
+        account: {
+          type: input.account.type,
+          name: input.name,
+          description: input.description,
+          ...input.account.value,
+        },
         balance: {
-          old: { balance: input.old.value, sequence_number: input.sequence },
-          new: { balance: input.new.value, sequence_number: input.sequence },
+          old: {
+            balance: input.old.amount.value,
+            date: input.old.date.value,
+            sequence_number: input.old.sequence,
+            coda_sequence_number: input.coda_sequence,
+          },
+          new: input.new && {
+            balance: input.new.amount.value,
+            date: input.new.date.value,
+            sequence_number: input.new.sequence,
+          },
         },
         movements: expectedMovements,
         free_communications: input.messages.map((text) => ({ text })),
@@ -424,6 +529,10 @@ let zones = {
 
 // The layout of every structured communication, copied from the specification
 let layouts = {
+  // Types that don't exist (yet)
+  '099': 'A100',
+  '199': 'A100',
+
   '001': 'A70 A35 A35 A35',
   '002': 'L4',
   '004': 'L4',
