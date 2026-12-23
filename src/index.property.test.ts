@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, it } from 'vitest'
-import { parse } from '.'
+import { parse, stringify } from '.'
 
 // Writes a record based on the 1-based positions from the specification. This is intentionally
 // independent from the offsets used in the parser.
@@ -32,14 +32,17 @@ let date = fc
   })
 
 // Amounts are 12 positions + 3 decimals
-let amount = fc.integer({ min: -(10 ** 15 - 1), max: 10 ** 15 - 1 }).map((thousandths) => ({
-  sign: thousandths < 0 ? '1' : '0',
-  zone: `${Math.abs(thousandths)}`.padStart(15, '0'),
-  value: thousandths,
-}))
+function toAmount(thousandths: number) {
+  return {
+    sign: thousandths < 0 ? '1' : '0',
+    zone: `${Math.abs(thousandths)}`.padStart(15, '0'),
+    value: thousandths,
+  }
+}
+let amount = fc.integer({ min: -(10 ** 15 - 1), max: 10 ** 15 - 1 }).map(toAmount)
 
 let transaction = fc.record({
-  amount,
+  amount: fc.integer({ min: -(10 ** 14), max: 10 ** 14 }).map(toAmount),
   date,
   reference: text(21),
   communication: text(53 + 53 + 43),
@@ -70,6 +73,7 @@ let statement = fc
     sequence: digits(3),
     old: amount,
     new: amount,
+    // The sum of all amounts has to fit in the trailer record
     movements: fc.array(movement, { maxLength: 4 }),
     messages: fc.array(text(80 * 3), { maxLength: 3 }),
   })
@@ -157,7 +161,8 @@ let statement = fc
           )
         }
 
-        for (let information of input.information) {
+        for (let [i, information] of input.information.entries()) {
+          let link = i + 1 < input.information.length ? '1' : '0'
           let id = { 1: '3', 3: sequence, 7: `${detail++}`.padStart(4, '0') }
           let zones = [information.slice(0, 73), information.slice(73, 178), information.slice(178)]
 
@@ -170,7 +175,7 @@ let statement = fc
               40: '0',
               41: zones[0].padEnd(73),
               126: zones[1] ? '1' : '0',
-              128: '0',
+              128: zones[1] ? '0' : link,
             })
           )
           if (zones[1]) {
@@ -180,12 +185,12 @@ let statement = fc
                 2: '2',
                 11: zones[1].padEnd(105),
                 126: zones[2] ? '1' : '0',
-                128: '0',
+                128: zones[2] ? '0' : link,
               })
             )
           }
           if (zones[2]) {
-            lines.push(record({ ...id, 2: '3', 11: zones[2].padEnd(90), 126: '0', 128: '0' }))
+            lines.push(record({ ...id, 2: '3', 11: zones[2].padEnd(90), 126: '0', 128: link }))
           }
         }
 
@@ -247,7 +252,19 @@ let statement = fc
       })
     })
 
-    lines.push(record({ 1: '9', 17: '000000', 23: '0'.repeat(15), 38: '0'.repeat(15), 128: '2' }))
+    let total = (sign: string) =>
+      input.movements
+        .filter(({ transaction }) => transaction.amount.sign === sign)
+        .reduce((total, { transaction }) => total + Math.abs(transaction.amount.value), 0)
+    lines.push(
+      record({
+        1: '9',
+        17: `${lines.filter((line) => /^[1238]/.test(line)).length}`.padStart(6, '0'),
+        23: `${total('1')}`.padStart(15, '0'),
+        38: `${total('0')}`.padStart(15, '0'),
+        128: '2',
+      })
+    )
 
     return {
       lines,
@@ -352,3 +369,183 @@ it('should parse every type of structured communication, even when its zones are
     { numRuns: 1_000 }
   )
 })
+
+it('should stringify to the exact same records', async () => {
+  await fc.assert(
+    fc.property(fc.array(statement, { minLength: 1, maxLength: 3 }), (statements) => {
+      let contents = statements
+        .map(({ lines }, i) => {
+          // 1 = another file is following, 2 = last file
+          let last = i === statements.length - 1
+          return lines.join('\n').slice(0, -1) + (last ? '2' : '1') + '\n'
+        })
+        .join('')
+
+      expect(stringify(parse(contents))).toBe(contents)
+    })
+  )
+})
+
+let time = fc
+  .tuple(fc.nat({ max: 23 }), fc.nat({ max: 59 }))
+  .map((parts) => parts.map((part) => `${part}`.padStart(2, '0')).join(''))
+
+let zones = {
+  // Alphanumeric
+  A: (length: number) => text(length).map((value) => value.padEnd(length)),
+  // Blank
+  B: (length: number) => fc.constant(' '.repeat(length)),
+  // Numeric
+  N: (length: number) => digits(length),
+  // Date (DDMMYY, DDMMYYYY or DDMMYYHHMM)
+  D: (length: number) =>
+    fc.tuple(date, time).map(([{ zone, value }, time]) => {
+      if (length === 8) return zone.slice(0, 4) + value.getUTCFullYear()
+      return length === 10 ? zone + time : zone
+    }),
+  // Signed amount (12 + 3), followed by the sign
+  S: () => amount.map(({ zone, sign }) => zone + sign),
+  // One of 1 or 2
+  O: () => fc.constantFrom('1', '2'),
+  // Lines of 35 characters
+  L: (count: number) =>
+    fc
+      .array(
+        text(35).filter((line) => line !== ''),
+        { maxLength: count }
+      )
+      .map((lines) =>
+        lines
+          .map((line) => line.padEnd(35))
+          .join('')
+          .padEnd(count * 35)
+      ),
+}
+
+// The layout of every structured communication, copied from the specification
+let layouts = {
+  '001': 'A70 A35 A35 A35',
+  '002': 'L4',
+  '004': 'L4',
+  '005': 'L4',
+  '006': 'A30 A3 S16 N3',
+  '007': 'N7 N6 N15',
+  '008': 'A70 A35',
+  '009': 'A70 A35',
+  '010': 'A13 A15 A13 A2 A15 A1 N12 A3 N4 A3 N12 N12 A40 A13 A8 N8 A30 D8 A24 N15',
+  '011': 'A13 A15 A13 A2 A15 N12 A40 A3 N14 O1 N15 A24 A6 D6 N12 A3 N15',
+  '100': 'A25',
+  '101': 'N12',
+  '102': 'N12',
+  '103': 'N12',
+  '105': 'N15 N15 N12 A3 A12 A2 N15',
+  '106': 'N15 N15 N12 O1 N15',
+  '108': 'N15 N15 N12 D6 D6',
+  '111': 'N1 A6 N3 N6 D6 N6 D6 N1 A16 A10',
+  '113': 'A16 N1 N6 N6 D10 N1 A16 A10 N15 N12 A3 N5 N2 N5',
+  '114': 'N1 A6 N3 N6 D10 N1 A16 A10 A16',
+  '115': 'A16 N1 N6 N6 D10 D6 N6 N15 A1 A16 A10 A12',
+  '121': 'N15 D6 D6 D6 N11 A3 B3 A13 N12',
+  '122': 'N4 N12 N15 O1 A13 D6',
+  '123': 'D6 D6 N15 N12 N4 O1 A13',
+  '124': 'A20 N1 A12 A15 D6',
+  '125': 'N12 A15 N15 N15 N15 A3 D6 D6 N12 A13',
+  '126': 'A15 N15 N15 D6 D6 N12 N15 A3 N12',
+  '127': 'D6 N1 N1 N1 A35 A35 A62 N1 A4',
+}
+
+it.each(Object.entries(layouts))(
+  'should stringify structured communication %s to the exact same records',
+  async (code, layout) => {
+    let communication = fc
+      .tuple(
+        ...layout
+          .split(' ')
+          .map((zone) => zones[zone[0] as keyof typeof zones](Number(zone.slice(1))))
+      )
+      .map((values) => code + values.join(''))
+
+    await fc.assert(
+      fc.property(communication, (communication) => {
+        let isMovement = code.startsWith('1')
+        let sizes = isMovement ? [53, 53, 43] : [73, 105, 90]
+        let length = communication.trimEnd().length
+        let part = (i: number) => {
+          let start = sizes.slice(0, i).reduce((total, size) => total + size, 0)
+          return communication.slice(start, start + sizes[i]).padEnd(sizes[i])
+        }
+        let needed = [true, length > sizes[0], length > sizes[0] + sizes[1]]
+        let next = (i: number) => (needed[i + 1] ? '1' : '0')
+
+        let movement = {
+          1: '2',
+          2: '1',
+          3: '0001',
+          7: '0000',
+          32: '0',
+          33: '0'.repeat(15),
+          48: '010125',
+          54: '00150000',
+          116: '010125',
+          122: '000',
+          125: '0',
+        }
+        let id = isMovement ? { 1: '2', 3: '0001', 7: '0000' } : { 1: '3', 3: '0001', 7: '0001' }
+
+        let records = isMovement
+          ? [record({ ...movement, 62: '1', 63: part(0), 126: next(0), 128: '0' })]
+          : [
+              record({ ...movement, 62: '0', 126: '0', 128: '1' }),
+              record({
+                ...id,
+                2: '1',
+                32: '00150000',
+                40: '1',
+                41: part(0),
+                126: next(0),
+                128: '0',
+              }),
+            ]
+        if (needed[1]) records.push(record({ ...id, 2: '2', 11: part(1), 126: next(1), 128: '0' }))
+        if (needed[2]) {
+          records.push(
+            record({ ...id, 2: '3', [isMovement ? 83 : 11]: part(2), 126: '0', 128: '0' })
+          )
+        }
+
+        let contents = [
+          record({
+            1: '0',
+            2: '0000',
+            6: '010125',
+            12: '000',
+            15: '05',
+            72: '0'.repeat(11),
+            84: '00000',
+            128: '2',
+          }),
+          record({
+            1: '1',
+            2: '3',
+            3: '000',
+            6: 'BE54805480215856',
+            40: 'EUR',
+            43: '0',
+            44: '0'.repeat(15),
+            59: '010125',
+            126: '000',
+          }),
+          ...records,
+          record({
+            1: '9',
+            17: `${records.length + 1}`.padStart(6, '0'),
+            23: '0'.repeat(30),
+            128: '2',
+          }),
+        ].join('\n')
+
+        expect(stringify(parse(contents))).toBe(`${contents}\n`)
+      })
+    )
+  }
+)

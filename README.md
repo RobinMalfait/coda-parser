@@ -35,6 +35,20 @@ movement.amount / 1000 // -9.68
 
 Rates, percentages and quantities are regular decimal numbers. The only exception is the `coupon_amount` in the structured communication `011`, which has 6 decimals and is a decimal number as well.
 
+### Creating a `.cod` file
+
+`stringify` is the inverse of `parse`, it returns the contents of a `.cod` file:
+
+```ts
+import { parse, stringify } from 'coda-parser'
+
+let contents = stringify(parse(original))
+```
+
+The trailer record (number of records and totals) is always calculated from the movements. Values that don't fit in the file throw an error. The new balance is written as-is, so update it yourself when you change movements.
+
+The result contains the same data, but is not guaranteed to be identical to the original file: `parse` ignores padding, repeated spaces and empty records, so these can be different.
+
 ## Development
 
 ```sh
