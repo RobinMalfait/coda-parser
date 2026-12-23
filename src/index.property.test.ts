@@ -187,10 +187,12 @@ let statement = fc
           amount: input.amount.value,
           value_date: input.date.value,
           reference_number: input.reference,
-          communication: input.communication,
+          communication: { type: 'unstructured', value: input.communication },
           customer_reference: input.customer_reference,
           counterparty: { name: input.counterparty },
-          information: input.information.map((communication) => ({ communication })),
+          information: input.information.map((value) => ({
+            communication: { type: 'unstructured', value },
+          })),
           details,
         }
       }
@@ -271,5 +273,72 @@ it('should parse multiple statements the same way as parsing each statement sepa
         expect(parse(files.join(newline))).toHaveLength(statements.length)
       }
     )
+  )
+})
+
+// Every value in the result, including nested ones
+function values(input: unknown): unknown[] {
+  if (typeof input !== 'object' || input === null || input instanceof Date) return [input]
+  return Object.values(input).flatMap(values)
+}
+
+it('should parse every type of structured communication, even when its zones are unused', async () => {
+  await fc.assert(
+    fc.property(
+      statement,
+      // Known types, and types that don't exist (yet)
+      fc.oneof(fc.integer({ min: 100, max: 127 }), fc.integer({ min: 0, max: 999 })),
+      fc.oneof(fc.integer({ min: 1, max: 11 }), fc.integer({ min: 0, max: 999 })),
+      fc.constantFrom('0', ' '),
+      ({ lines }, movementCode, informationCode, unused) => {
+        let codes = [movementCode, informationCode].map((code) => `${code}`.padStart(3, '0'))
+        let id = { 3: '9999', 7: '0000' }
+
+        let [{ movements }] = parse(
+          [
+            lines[0],
+            lines[1],
+            record({
+              ...id,
+              1: '2',
+              2: '1',
+              32: '0',
+              33: '0'.repeat(15),
+              48: '000000',
+              54: '00150000',
+              62: '1',
+              63: codes[0] + unused.repeat(50),
+              116: '010125',
+              122: '000',
+              125: '0',
+              126: '1',
+              128: '0',
+            }),
+            record({ ...id, 1: '2', 2: '2', 11: unused.repeat(53), 126: '1', 128: '0' }),
+            record({ ...id, 1: '2', 2: '3', 83: unused.repeat(43), 126: '0', 128: '1' }),
+            record({
+              ...id,
+              1: '3',
+              2: '1',
+              32: '00150000',
+              40: '1',
+              41: codes[1] + unused.repeat(70),
+              126: '1',
+              128: '0',
+            }),
+            record({ ...id, 1: '3', 2: '2', 11: unused.repeat(105), 126: '1', 128: '0' }),
+            record({ ...id, 1: '3', 2: '3', 11: unused.repeat(90), 126: '0', 128: '0' }),
+            lines[lines.length - 1],
+          ].join('\n')
+        )
+
+        for (let value of values(movements)) {
+          expect(value).not.toBe(undefined)
+          expect(value).not.toBe(NaN)
+          if (value instanceof Date) expect(value.getTime()).not.toBe(NaN)
+        }
+      }
+    ),
+    { numRuns: 1_000 }
   )
 })

@@ -5,6 +5,7 @@
 type Line = { line: string; lineNumber: number }
 
 export type Statement = ReturnType<typeof parseStatement>
+export type Communication = Movement['communication'] | Information['communication']
 export type Information = ReturnType<typeof parseInformation>
 export interface Movement extends ReturnType<typeof parseMovement> {
   // Additional information about this movement
@@ -391,12 +392,6 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
     // Transaction code (see enclosure II)
     transaction_code: parseTransactionCode(line.slice(53, 61)),
 
-    // Communication type:
-    //
-    // 0 = none or unstructured
-    // 1 = structured
-    communication_type: line[61] === '1' ? 'structured' : 'unstructured',
-
     // Communication zone:
     //
     // - if pos. 62 = 0 free communication in pos. 63 up to 115
@@ -486,12 +481,6 @@ function parseInformation(
 
     // Transaction code
     transaction_code: parseTransactionCode(line.slice(31, 39)),
-
-    // Code structure communication zone:
-    //
-    // 0 = none or unstructured
-    // 1 = structured
-    communication_type: line[39] === '1' ? 'structured' : 'unstructured',
 
     // Communication:
     //
@@ -610,14 +599,19 @@ function parseCommunicationDetail(line: string, type: string) {
   switch (type) {
     // None or unstructured
     case '0':
-      return line.trim().replace(/\s{2,}/g, ' ')
+      return { type: 'unstructured' as const, value: line.trim().replace(/\s{2,}/g, ' ') }
 
     // Structured
     case '1': {
-      switch (stream.take(3)) {
+      let code = stream.take(3)
+      switch (code) {
         // Data concerning the counterparty
         case '001':
           return {
+            type: 'structured' as const,
+            code: 1 as const,
+            code_description: 'Data concerning the counterparty',
+
             // Name
             name: stream.text(70),
 
@@ -633,17 +627,38 @@ function parseCommunicationDetail(line: string, type: string) {
 
         // Communication from the bank
         case '002':
-        // Counterparty’s banker
+          return {
+            type: 'structured' as const,
+            code: 2 as const,
+            code_description: 'Communication from the bank',
+            value: stream.lines(4, 35),
+          }
+
+        // Counterparty's banker
         case '004':
+          return {
+            type: 'structured' as const,
+            code: 4 as const,
+            code_description: "Counterparty's banker",
+            value: stream.lines(4, 35),
+          }
+
         // Data concerning the correspondent
         case '005':
           return {
-            value: [stream.text(35), stream.text(35), stream.text(35), stream.text(35)].join('\n'),
+            type: 'structured' as const,
+            code: 5 as const,
+            code_description: 'Data concerning the correspondent',
+            value: stream.lines(4, 35),
           }
 
         // Information concerning the detail amount
         case '006':
           return {
+            type: 'structured' as const,
+            code: 6 as const,
+            code_description: 'Information concerning the detail amount',
+
             // Description of the detail
             description: stream.text(30),
 
@@ -657,7 +672,8 @@ function parseCommunicationDetail(line: string, type: string) {
               //
               // 0 = Credit
               // 1 = Debit
-              stream.take(1)
+              // Blank when the zone is unused
+              stream.text(1) || '0'
             ),
 
             // Category
@@ -667,6 +683,10 @@ function parseCommunicationDetail(line: string, type: string) {
         // Information concerning the detail cash
         case '007':
           return {
+            type: 'structured' as const,
+            code: 7 as const,
+            code_description: 'Information concerning the detail cash',
+
             // Number of notes / coins
             number: stream.number(7),
 
@@ -677,11 +697,27 @@ function parseCommunicationDetail(line: string, type: string) {
             total: stream.number(12, 3),
           }
 
-        // Identification of the de ultimate beneficiary/creditor (SEPA SCT/SDD)
+        // Identification of the ultimate beneficiary/creditor (SEPA SCT/SDD)
         case '008':
-        // Identification of the de ultimate ordering customer/debtor (SEPA SCT/SDD)
+          return {
+            type: 'structured' as const,
+            code: 8 as const,
+            code_description: 'Identification of the ultimate beneficiary/creditor',
+
+            // Name
+            name: stream.text(70),
+
+            // Identification code
+            identification_code: stream.text(35),
+          }
+
+        // Identification of the ultimate ordering customer/debtor (SEPA SCT/SDD)
         case '009':
           return {
+            type: 'structured' as const,
+            code: 9 as const,
+            code_description: 'Identification of the ultimate ordering customer/debtor',
+
             // Name
             name: stream.text(70),
 
@@ -692,6 +728,10 @@ function parseCommunicationDetail(line: string, type: string) {
         // Information pertaining to sale or purchase of securities
         case '010':
           return {
+            type: 'structured' as const,
+            code: 10 as const,
+            code_description: 'Information pertaining to sale or purchase of securities',
+
             // Order number (number given by the bank)
             order_number: stream.text(13),
 
@@ -778,6 +818,10 @@ function parseCommunicationDetail(line: string, type: string) {
         // Information pertaining to coupons
         case '011':
           return {
+            type: 'structured' as const,
+            code: 11 as const,
+            code_description: 'Information pertaining to coupons',
+
             // Order number (number given by the bank)
             order_number: stream.text(13),
 
@@ -819,7 +863,7 @@ function parseCommunicationDetail(line: string, type: string) {
             amount: stream.number(8, 6),
 
             // Type of amount (1 = dividend; 2 = interest)
-            type: COUPON_TYPES[stream.take(1)] ?? UNKNOWN,
+            amount_type: COUPON_TYPES[stream.take(1)] ?? UNKNOWN,
 
             // Foreign tax rate (in the currency of payment)
             foreign_tax_rate: stream.number(12, 3),
@@ -847,8 +891,9 @@ function parseCommunicationDetail(line: string, type: string) {
             nominal_value: stream.number(12, 3),
           }
 
+        // Types that are not part of the specification (yet)
         default:
-          throw new Error(`Unknown structured communication type`)
+          return { type: 'unknown' as const, code, value: line.slice(3).trim() }
       }
     }
 
@@ -863,54 +908,59 @@ function parseCommunicationMovement(line: string, type: string) {
   switch (type) {
     // None or unstructured
     case '0':
-      return line.trim().replace(/\s{2,}/g, ' ')
+      return { type: 'unstructured' as const, value: line.trim().replace(/\s{2,}/g, ' ') }
 
     // Structured
-    case '1':
-      let structuredType = stream.number(3)
-      switch (structuredType) {
+    case '1': {
+      let code = stream.take(3)
+      switch (code) {
         // Payment with a structured format communication applying the ISO standard 11649: Structured
         // creditor reference to remittance information
-        case 100:
+        case '100':
           return {
-            type: structuredType,
-            type_description:
+            type: 'structured' as const,
+            code: 100 as const,
+            code_description:
               'Payment with a structured format communication applying the ISO standard 11649: Structured creditor reference to remittance information',
             // RF + 2 check digits + max. 21 characters
             value: stream.text(2 + 2 + 21),
           }
 
         // Credit transfer or cash payment with structured format communication
-        case 101:
+        case '101':
           return {
-            type: structuredType,
-            type_description:
+            type: 'structured' as const,
+            code: 101 as const,
+            code_description:
               'Credit transfer or cash payment with structured format communication',
             value: stream.text(10 + 2),
           }
 
         // Credit transfer or cash payment with reconstituted structured format communication
-        case 102:
+        case '102':
           return {
-            type: structuredType,
-            type_description:
+            type: 'structured' as const,
+            code: 102 as const,
+            code_description:
               'Credit transfer or cash payment with reconstituted structured format communication',
             value: stream.text(10 + 2),
           }
 
         // Number (e.g. of the cheque, of the card, etc.)
-        case 103:
+        case '103':
           return {
-            type: structuredType,
-            type_description: 'Number (e.g. of the cheque, of the card, etc.)',
+            type: 'structured' as const,
+            code: 103 as const,
+            code_description: 'Number (e.g. of the cheque, of the card, etc.)',
             value: stream.take(12),
           }
 
         // Original amount of the transaction
-        case 105:
+        case '105':
           return {
-            type: structuredType,
-            type_description: 'Original amount of the transaction',
+            type: 'structured' as const,
+            code: 105 as const,
+            code_description: 'Original amount of the transaction',
 
             // Gross amount in the currency of the account
             gross_amount_currency_account: stream.number(12, 3),
@@ -935,10 +985,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Method of calculation (VAT, withholding tax on income, commission, etc.)
-        case 106:
+        case '106':
           return {
-            type: structuredType,
-            type_description:
+            type: 'structured' as const,
+            code: 106 as const,
+            code_description:
               'Method of calculation (VAT, withholding tax on income, commission, etc.)',
 
             // Equivalent in the currency of the account
@@ -960,10 +1011,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Closing
-        case 108:
+        case '108':
           return {
-            type: structuredType,
-            type_description: 'Closing',
+            type: 'structured' as const,
+            code: 108 as const,
+            code_description: 'Closing',
 
             // Equivalent in the currency of the account
             equivalent_currency_account: stream.number(12, 3),
@@ -982,10 +1034,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // POS credit - Globalisation
-        case 111:
+        case '111':
           return {
-            type: structuredType,
-            type_description: 'POS credit — Globalisation',
+            type: 'structured' as const,
+            code: 111 as const,
+            code_description: 'POS credit — Globalisation',
 
             // Card scheme:
             // 1 = Bancontact/Mister Cash
@@ -1047,10 +1100,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // ATM/POS debit
-        case 113:
+        case '113':
           return {
-            type: structuredType,
-            type_description: 'ATM/POS debit',
+            type: 'structured' as const,
+            code: 113 as const,
+            code_description: 'ATM/POS debit',
 
             // Masked PAN or card number
             masked_pan: stream.text(16),
@@ -1137,10 +1191,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // POS credit - individual transaction
-        case 114:
+        case '114':
           return {
-            type: structuredType,
-            type_description: 'POS credit — individual transaction',
+            type: 'structured' as const,
+            code: 114 as const,
+            code_description: 'POS credit — individual transaction',
 
             // Card scheme
             //
@@ -1190,10 +1245,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Terminal cash deposit
-        case 115:
+        case '115':
           return {
-            type: structuredType,
-            type_description: 'Terminal cash deposit',
+            type: 'structured' as const,
+            code: 115 as const,
+            code_description: 'Terminal cash deposit',
 
             // (Masked) PAN or card number
             masked_pan: stream.text(16),
@@ -1238,10 +1294,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Commercial bills
-        case 121:
+        case '121':
           return {
-            type: structuredType,
-            type_description: 'Commercial bills',
+            type: 'structured' as const,
+            code: 121 as const,
+            code_description: 'Commercial bills',
 
             // Amount of the bill
             amount: stream.number(12, 3),
@@ -1269,10 +1326,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Bills - calculation of interest
-        case 122:
+        case '122':
           return {
-            type: structuredType,
-            type_description: 'Bills — calculation of interest',
+            type: 'structured' as const,
+            code: 122 as const,
+            code_description: 'Bills — calculation of interest',
 
             // Number of days
             number_of_days: stream.number(4),
@@ -1297,10 +1355,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Fees and commissions
-        case 123:
+        case '123':
           return {
-            type: structuredType,
-            type_description: 'Fees and commissions',
+            type: 'structured' as const,
+            code: 123 as const,
+            code_description: 'Fees and commissions',
 
             // Starting date (DDMMYY)
             starting_date: stream.date(6),
@@ -1328,10 +1387,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Number of the credit card
-        case 124:
+        case '124':
           return {
-            type: structuredType,
-            type_description: 'Number of the credit card',
+            type: 'structured' as const,
+            code: 124 as const,
+            code_description: 'Number of the credit card',
 
             // Masked PAN or card number
             masked_pan: stream.text(20),
@@ -1361,10 +1421,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Credit
-        case 125:
+        case '125':
           return {
-            type: structuredType,
-            type_description: 'Credit',
+            type: 'structured' as const,
+            code: 125 as const,
+            code_description: 'Credit',
 
             // Account number of the credit
             account_number: stream.text(12),
@@ -1398,10 +1459,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // Term investments
-        case 126:
+        case '126':
           return {
-            type: structuredType,
-            type_description: 'Term investments',
+            type: 'structured' as const,
+            code: 126 as const,
+            code_description: 'Term investments',
 
             // Deposit number
             deposit_number: stream.text(15),
@@ -1432,10 +1494,11 @@ function parseCommunicationMovement(line: string, type: string) {
           }
 
         // European direct debit (SEPA)
-        case 127:
+        case '127':
           return {
-            type: structuredType,
-            type_description: 'European direct debit (SEPA)',
+            type: 'structured' as const,
+            code: 127 as const,
+            code_description: 'European direct debit (SEPA)',
 
             // Settlement date (DDMMYY)
             settlement_date: stream.date(6),
@@ -1502,9 +1565,11 @@ function parseCommunicationMovement(line: string, type: string) {
             reason: stream.text(4),
           }
 
+        // Types that are not part of the specification (yet)
         default:
-          throw new Error(`Unknown structured movement communication type`)
+          return { type: 'unknown' as const, code, value: line.slice(3).trim() }
       }
+    }
 
     default:
       throw new Error('Unknown movement communication type')
@@ -1595,6 +1660,13 @@ class StringStream {
   // Alphanumeric zone, padded with blanks
   text(length: number) {
     return this.take(length).trim()
+  }
+
+  // Multiple lines of a fixed length, unused lines are ignored
+  lines(count: number, length: number) {
+    return Array.from({ length: count }, () => this.text(length))
+      .filter((line) => line !== '')
+      .join('\n')
   }
 
   // Numeric zone, optionally with decimals. An unused zone is `0`.
