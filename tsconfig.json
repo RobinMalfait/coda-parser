@@ -6,5 +6,7 @@
     "moduleResolution": "Bundler",
     "types": ["node"],
     "rewriteRelativeImportExtensions": true
-  }
+  },
+  "include": ["src", "scripts"],
+  "exclude": ["src/tmp"]
 }
