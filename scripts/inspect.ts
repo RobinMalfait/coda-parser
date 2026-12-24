@@ -5,6 +5,7 @@
 // pnpm inspect <files…> --preset be/kbc/csv  Read the files with one preset
 // pnpm inspect <files…> --account BE…        The account, for CSV exports without an account column
 // pnpm inspect <files…> --currency EUR       The currency, for CSV exports without a currency column
+// pnpm inspect <files…> --sniff              Only the format, the accounts and the balances
 // pnpm inspect <files…> --json               Show the result as JSON
 //
 // `read` in bank-statements doesn't exist yet, so this detects the format itself, the way the
@@ -81,6 +82,7 @@ let { values, positionals } = parseArgs({
     preset: { type: 'string' },
     account: { type: 'string' },
     currency: { type: 'string' },
+    sniff: { type: 'boolean', default: false },
     json: { type: 'boolean', default: false },
   },
 })
@@ -88,7 +90,7 @@ let { values, positionals } = parseArgs({
 let format = values.format as Format | undefined
 if (positionals.length === 0 || (format !== undefined && !FORMATS.includes(format))) {
   console.error(
-    `Usage: pnpm inspect <files…> [--format ${FORMATS.join('|')}] [--preset <id>] [--account <number>] [--currency <code>] [--json]`
+    `Usage: pnpm inspect <files…> [--format ${FORMATS.join('|')}] [--preset <id>] [--account <number>] [--currency <code>] [--sniff] [--json]`
   )
   process.exit(1)
 }
@@ -115,10 +117,15 @@ for (let file of positionals) {
 if (values.json) {
   console.log(
     JSON.stringify(
-      results.map(({ statements, ...result }) => ({
+      results.map(({ statements, parsed, ...result }) => ({
         ...result,
-        // `parsed` already has what `source` holds
-        statements: typeof statements === 'string' ? statements : statements.map(withoutSource),
+        ...(values.sniff ? {} : { parsed }),
+        statements:
+          typeof statements === 'string'
+            ? statements
+            : statements.map((statement) =>
+                values.sniff ? summary(statement) : withoutSource(statement)
+              ),
       })),
       null,
       2
@@ -325,6 +332,11 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : `${error}`
 }
 
+function summary({ source, transactions, ...statement }: Statement) {
+  return { ...statement, transaction_count: transactions.length }
+}
+
+// `parsed` already has what `source` holds
 function withoutSource({ source, transactions, ...statement }: Statement) {
   function strip({ source, details, ...transaction }: Transaction): object {
     return { ...transaction, details: details.map(strip) }
@@ -394,7 +406,7 @@ function resultNodes({
         ...problems.map((problem) => ({ label: bad(problem) })),
       ],
     },
-    {
+    !values.sniff && {
       label: dim('parsed'),
       value: dim(preset ? `by ${preset.id}` : `by the ${format} parser`),
       children: valueNodes(parsed),
@@ -406,7 +418,7 @@ function resultNodes({
           value: dim(`${statements.length}`),
           children: statements.map(statementNode),
         },
-  ]
+  ].filter((node) => node !== false)
 }
 
 // The parser's own result, whatever its shape. Numbers in fields named like amounts are thousandths.
@@ -472,7 +484,9 @@ function statementNode(statement: Statement): Node {
     ),
     children: [
       balanceNode('Opening balance', statement.opening_balance),
-      ...statement.transactions.map(transactionNode),
+      ...(values.sniff
+        ? [{ label: 'Transactions', value: `${statement.transactions.length}` }]
+        : statement.transactions.map(transactionNode)),
       balanceNode('Closing balance', statement.closing_balance),
     ],
   }
