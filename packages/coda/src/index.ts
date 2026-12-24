@@ -20,7 +20,8 @@ export interface Movement extends ReturnType<typeof parseMovement> {
 export function parse(coda: string) {
   let statements: Line[][] = []
 
-  for (let [i, line] of coda.trim().split(/\r?\n/).entries()) {
+  for (let [i, record] of coda.trim().split('\n').entries()) {
+    let line = record.endsWith('\r') ? record.slice(0, -1) : record
     if (line.trim() === '') continue
 
     if (line[0] === '0') {
@@ -89,7 +90,8 @@ function parseStatement(records: Line[]) {
 
     // Only movements, information records and free communications can be repeated
     let order = RECORD_ORDER[line[0]]
-    if (order < previousOrder || (order === previousOrder && !/[234]/.test(line[0]))) {
+    let isRepeatable = line[0] === '2' || line[0] === '3' || line[0] === '4'
+    if (order < previousOrder || (order === previousOrder && !isRepeatable)) {
       throw new Error(`Duplicate or misplaced record on line ${lineNumber}`)
     }
     previousOrder = order
@@ -192,7 +194,7 @@ function parseStatement(records: Line[]) {
           last = next
         }
 
-        communication.text = communication.text.trim().replace(/\s{2,}/g, ' ')
+        communication.text = collapseWhitespace(communication.text.trim())
         freeCommunications.push(communication)
         break
       }
@@ -219,7 +221,10 @@ function parseStatement(records: Line[]) {
   if (trailer === null) throw new Error(`Missing trailer record in statement on line ${firstLine}`)
 
   // The trailer and new balance tell whether the file is complete
-  let numberOfRecords = records.filter(({ line }) => /^[1238]/.test(line)).length
+  let numberOfRecords = 0
+  for (let { line } of records) {
+    if (line[0] === '1' || line[0] === '2' || line[0] === '3' || line[0] === '8') numberOfRecords++
+  }
   let { debit, credit } = calculateTotals(movements)
   let lastLine = records[records.length - 1].lineNumber
   for (let [name, actual, expected] of [
@@ -567,7 +572,7 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
 // has to be derived from the contents
 function parseCounterpartyAccount(input: string) {
   // Belgian account number, followed by the currency. E.g.: `001548226815 EUR0BE`
-  if (/^\d{12} [A-Z]{3}/.test(input)) {
+  if (isDigits(input.slice(0, 12)) && input[12] === ' ' && isCurrency(input.slice(13, 16))) {
     return { number: input.slice(0, 12), currency: input.slice(13, 16) }
   }
 
@@ -575,9 +580,20 @@ function parseCounterpartyAccount(input: string) {
   let currency = input.slice(34).trim()
   if (currency !== '') return { number: input.slice(0, 34).trim(), currency }
 
-  // Some banks put the currency right behind the account number. E.g.: `BE34359648312345 EUR`
-  let [, number = input.trim(), trailing = ''] = /^(\S+)\s+([A-Z]{3})\s*$/.exec(input) ?? []
-  return { number, currency: trailing }
+  // Some banks put the currency right behind the account number, separated by whitespace. E.g.:
+  // `BE34359648312345 EUR`
+  let value = input.trimEnd()
+  let trailing = value.slice(-3)
+  let number = value.slice(0, -3).trimEnd()
+  if (
+    isCurrency(trailing) &&
+    number !== '' &&
+    number.length < value.length - 3 &&
+    !hasWhitespace(number)
+  ) {
+    return { number, currency: trailing }
+  }
+  return { number: input.trim(), currency: '' }
 }
 
 // Data record 3.1, 3.2 and 3.3 - "information record"
@@ -725,7 +741,7 @@ function parseCommunicationDetail(line: string, type: string) {
   switch (type) {
     // None or unstructured
     case '0':
-      return { type: 'unstructured' as const, value: line.trim().replace(/\s{2,}/g, ' ') }
+      return { type: 'unstructured' as const, value: collapseWhitespace(line.trim()) }
 
     // Structured
     case '1': {
@@ -742,10 +758,10 @@ function parseCommunicationDetail(line: string, type: string) {
             name: stream.text(70),
 
             // Street, number, bus
-            address: stream.text(35).replace(/\s{2,}/g, ' '),
+            address: collapseWhitespace(stream.text(35)),
 
             // Locality
-            locality: stream.text(35).replace(/\s{2,}/g, ' '),
+            locality: collapseWhitespace(stream.text(35)),
 
             // Identification code
             identification_code: stream.text(35),
@@ -1060,7 +1076,7 @@ function parseCommunicationMovement(line: string, type: string) {
   switch (type) {
     // None or unstructured
     case '0':
-      return { type: 'unstructured' as const, value: line.trim().replace(/\s{2,}/g, ' ') }
+      return { type: 'unstructured' as const, value: collapseWhitespace(line.trim()) }
 
     // Structured
     case '1': {
@@ -1274,8 +1290,8 @@ function parseCommunicationMovement(line: string, type: string) {
             // 16 = Name
             // 10 = Locality
             identification_terminal: {
-              name: stream.text(16).replace(/\s{2,}/g, ' '),
-              locality: stream.text(10).replace(/\s{2,}/g, ' '),
+              name: collapseWhitespace(stream.text(16)),
+              locality: collapseWhitespace(stream.text(10)),
             },
           }
 
@@ -1477,8 +1493,8 @@ function parseCommunicationMovement(line: string, type: string) {
 
             // Identification of terminal (16 = Name, 10 = Locality)
             identification_terminal: {
-              name: stream.text(16).replace(/\s{2,}/g, ' '),
-              locality: stream.text(10).replace(/\s{2,}/g, ' '),
+              name: collapseWhitespace(stream.text(16)),
+              locality: collapseWhitespace(stream.text(10)),
             },
 
             // Message (structured or free)
@@ -1805,7 +1821,7 @@ function parseCommunicationMovement(line: string, type: string) {
 }
 
 function parseDigits(input: string) {
-  if (!/^\d+$/.test(input)) throw new Error(`Expected a number, got "${input}"`)
+  if (!isDigits(input)) throw new Error(`Expected a number, got "${input}"`)
   return input
 }
 
@@ -1836,7 +1852,7 @@ function parseSignedAmount(digits: string, sign: string) {
 
 // Date zones can be unused or unknown, in which case they are blank or contain zeros. A guarantee without fixed term uses `999999` as its maturity date.
 function parseOptionalDate(input: string) {
-  return /^(0*|9*)$/.test(input) ? null : parseDate(input)
+  return isRepeated(input, ZERO) || isRepeated(input, NINE) ? null : parseDate(input)
 }
 
 // Dates don't have a timezone in the specification, therefore they are strings instead of `Date`s, which
@@ -1856,7 +1872,7 @@ function parseDate(input: string) {
   // Day 0 of the next month is the last day of this month
   let lastDay = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
   if (
-    !/^\d+$/.test(input) ||
+    !isDigits(input) ||
     !(month >= '01' && month <= '12') ||
     !(day >= '01' && Number(day) <= lastDay) ||
     time > 'T23:59' ||
@@ -1988,7 +2004,9 @@ function stringifyStatement(statement: Omit<Statement, 'trailer'>, isLast: boole
       writeNumber(header.version, 1),
     ...records,
     ...freeCommunications.flatMap(({ sequence, detail_sequence, text }, i) => {
-      let zones = text.match(/.{1,80}/gs) ?? ['']
+      let zones = [text.slice(0, 80)]
+      for (let start = 80; start < text.length; start += 80)
+        zones.push(text.slice(start, start + 80))
       return zones.map((zone, j) => {
         let isLastRecord = i === freeCommunications.length - 1 && j === zones.length - 1
         return (
@@ -2444,7 +2462,7 @@ function writeText(value: string, length: number) {
   if (value.length > length) {
     throw new Error(`Expected at most ${length} characters, got ${value.length}: "${value}"`)
   }
-  if (/[\r\n]/.test(value)) {
+  if (value.includes('\r') || value.includes('\n')) {
     throw new Error(`Expected a single line, got: ${JSON.stringify(value)}`)
   }
   return value.padEnd(length)
@@ -2473,12 +2491,81 @@ function writeDate(date: string | null, length: 6 | 8 | 10) {
   if (date === null) return '0'.repeat(length)
 
   // A date without a time is allowed when the length is 10, the time is blank in that case
-  let [year = '', month, day, hour = '', minute = ''] = date.split(/[-T:]/)
+  let [calendarDate, time = ''] = date.split('T')
+  let [year = '', month, day] = calendarDate.split('-')
+  let [hour = '', minute = ''] = time.split(':')
   let zone = `${day}${month}${length === 8 ? year : year.slice(-2)}${hour}${minute}`
   if (zone.length > length || parseDate(zone) !== date) {
     throw new Error(`Expected a date, got "${date}"`)
   }
   return zone.padEnd(length)
+}
+
+const TAB = 0x09
+const CARRIAGE_RETURN = 0x0d
+const SPACE = 0x20
+const ZERO = 0x30
+const NINE = 0x39
+const UPPER_A = 0x41
+const UPPER_Z = 0x5a
+
+function isDigits(input: string) {
+  if (input === '') return false
+  for (let i = 0; i < input.length; i++) {
+    let char = input.charCodeAt(i)
+    if (char < ZERO || char > NINE) return false
+  }
+  return true
+}
+
+// Also true for an empty input, e.g. `isRepeated('000000', ZERO)`
+function isRepeated(input: string, char: number) {
+  for (let i = 0; i < input.length; i++) {
+    if (input.charCodeAt(i) !== char) return false
+  }
+  return true
+}
+
+// ISO 4217 currency code, e.g. `EUR`
+function isCurrency(input: string) {
+  if (input.length !== 3) return false
+  for (let i = 0; i < input.length; i++) {
+    let char = input.charCodeAt(i)
+    if (char < UPPER_A || char > UPPER_Z) return false
+  }
+  return true
+}
+
+// The same characters as `trim` removes. Almost every character in a file is ASCII, so only the
+// others are compared with `trim`, which knows every Unicode space.
+function isWhitespace(input: string, i: number) {
+  let char = input.charCodeAt(i)
+  if (char < 0x80) return char === SPACE || (char >= TAB && char <= CARRIAGE_RETURN)
+  return input[i].trim() === ''
+}
+
+function hasWhitespace(input: string) {
+  for (let i = 0; i < input.length; i++) {
+    if (isWhitespace(input, i)) return true
+  }
+  return false
+}
+
+// Text zones are padded with blanks, and text that continues in the next record or zone leaves a
+// gap. E.g.: `'GROTE MARKT       1'` is `'GROTE MARKT 1'`
+function collapseWhitespace(input: string) {
+  let result = ''
+  let start = 0
+  for (let i = 0; i < input.length - 1; i++) {
+    if (!isWhitespace(input, i) || !isWhitespace(input, i + 1)) continue
+
+    let end = i + 2
+    while (end < input.length && isWhitespace(input, end)) end++
+    result += input.slice(start, i) + ' '
+    start = end
+    i = end - 1
+  }
+  return start === 0 ? input : result + input.slice(start)
 }
 
 const CENTURY = Math.floor(new Date().getFullYear() / 100)
