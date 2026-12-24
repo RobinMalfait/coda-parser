@@ -288,6 +288,10 @@ importers:
         version: 1.0.34
 
   packages/mt940:
+    dependencies:
+      '@robinmalfait/bank-statement-core':
+        specifier: workspace:^
+        version: link:../core
     devDependencies:
       fast-check:
         specifier: ^5.0.1

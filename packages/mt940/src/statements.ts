@@ -1,0 +1,122 @@
+import {
+  isValidIban,
+  normalizeIban,
+  type Balance as SharedBalance,
+  type Statement as SharedStatement,
+  type Transaction as SharedTransaction,
+} from '@robinmalfait/bank-statement-core'
+import type { Balance, Statement, Transaction } from './index.ts'
+
+// Whether the text looks like MT940: a line that starts with `:20:` and, after it, a line that starts
+// with `:60F:` or `:60M:`. Both are mandatory and come before the statement lines (see the
+// specification in the README), so the first few kilobytes are enough, also with an envelope or a
+// bank's own header lines in front.
+export function sniff(text: string) {
+  let head = text.slice(0, SNIFF_LENGTH)
+  let reference = false
+  for (let start = 0; start < head.length;) {
+    let end = head.indexOf('\n', start)
+    if (end === -1) end = head.length
+
+    if (head.startsWith(':20:', start)) {
+      reference = true
+    } else if (reference && (head.startsWith(':60F:', start) || head.startsWith(':60M:', start))) {
+      return true
+    }
+    start = end + 1
+  }
+  return false
+}
+
+const SNIFF_LENGTH = 4096
+
+// Maps parsed statements to the shape every parser in `@robinmalfait/bank-statement-core` shares. Each
+// message is one statement, also when it's one page of a statement that continues in the next message
+// (see field 28C): its balances are the intermediate balances of that page, which its statement lines
+// add up to.
+//
+// Presets pass their own statements, which have more fields, and get them back in `source`.
+export function toStatements<S extends Statement>(
+  statements: S[]
+): SharedStatement<S, S['transactions'][number]>[] {
+  return statements.map((statement) => {
+    let { account, opening_balance, closing_balance, statement_number, sequence_number } = statement
+    let { currency } = opening_balance
+    return {
+      account: {
+        number: account.identification,
+        iban: toIban(account.identification, currency),
+        bic: account.identifier_code,
+        currency,
+      },
+      sequence:
+        sequence_number === null ? statement_number : `${statement_number}/${sequence_number}`,
+      created_at: null,
+      opening_balance: toBalance(opening_balance),
+      closing_balance: toBalance(closing_balance),
+      transactions: statement.transactions.map((transaction: S['transactions'][number]) =>
+        toTransaction(transaction, currency)
+      ),
+      source: statement,
+    }
+  })
+}
+
+function toTransaction<T extends Transaction>(
+  transaction: T,
+  currency: string
+): SharedTransaction<T> {
+  return {
+    amount: transaction.amount,
+    currency,
+    status: 'booked',
+    booking_date: transaction.entry_date,
+    value_date: transaction.value_date,
+    bank_reference: transaction.account_servicer_reference,
+    end_to_end_id: null,
+    mandate_id: null,
+    creditor_id: null,
+    code: {
+      iso: null,
+      // The transaction type and identification code, e.g. `NTRF`, or `S103` for an entry that comes
+      // from a SWIFT MT 103. Swift defines the codes in the Message Reference Guide.
+      proprietary: {
+        issuer: 'SWIFT',
+        code: transaction.transaction_type + transaction.identification_code,
+      },
+    },
+    purpose: null,
+    category_purpose: null,
+    // RC = Reversal of Credit, RD = Reversal of Debit
+    return:
+      transaction.mark === 'RC' || transaction.mark === 'RD'
+        ? { type: 'reversal', reason: null }
+        : null,
+    instructed_amount: null,
+    counterparty: { name: null, account: null, address: null, ultimate: null },
+    // Field 86 is free text, each bank structures it in its own way
+    communication:
+      transaction.information === null
+        ? null
+        : { type: 'unstructured', value: transaction.information },
+    details: [],
+    source: transaction,
+  }
+}
+
+function toBalance({ amount, currency, date }: Balance): SharedBalance {
+  return { amount, currency, date }
+}
+
+// Field 25 is 35x, which banks fill with the IBAN, often followed by the currency of the account, as
+// in `NL41INGB0751121886EUR` or `NL86BUNQ2000000001 EUR`. The currency is tried first, because its
+// letters could also pass as the end of an IBAN.
+function toIban(identification: string, currency: string) {
+  let value = normalizeIban(identification)
+  if (value.endsWith(currency)) {
+    let iban = value.slice(0, -currency.length)
+    if (iban.endsWith('/')) iban = iban.slice(0, -1)
+    if (isValidIban(iban)) return iban
+  }
+  return isValidIban(value) ? value : null
+}

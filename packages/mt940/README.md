@@ -21,6 +21,39 @@ It reads every field of an MT940 message: `:20:`, `:21:`, `:25:` and `:25P:`, `:
 
 Banks use `:86:` in their own way: some write free text, others code words such as `/NAME/…/REMI/…` or subfields such as `?20…?32…`. The parser keeps its lines as they are, joined with `\n`, and doesn't guess which layout it is. Presets for specific banks in [`@robinmalfait/bank-statements`](../bank-statements) read them.
 
+### Shared statements
+
+`toStatements` maps the parsed statements to the `Statement` and `Transaction` types that every parser in this repository shares, from [`@robinmalfait/bank-statement-core`](../core). What it doesn't map stays in `source`. `sniff` says whether a text looks like MT940: a line that starts with `:20:` and, after it, one that starts with `:60F:` or `:60M:`, in the first 4 KB.
+
+```ts
+import { parse, sniff, toStatements } from '@robinmalfait/mt940-parser'
+
+if (sniff(contents)) {
+  for (let statement of toStatements(parse(contents))) {
+    console.log(statement.account.iban, statement.closing_balance?.amount)
+  }
+}
+```
+
+| Field              | MT940                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `account.number`   | `:25:` as written                                                                   |
+| `account.iban`     | `:25:` when it's an IBAN, also with the currency after it (`NL41INGB0751121886EUR`) |
+| `account.bic`      | `:25P:` identifier code                                                             |
+| `account.currency` | `:60F:` or `:60M:` currency                                                         |
+| `sequence`         | `:28C:` statement number and sequence number, `28/1`                                |
+| `opening_balance`  | `:60F:` or `:60M:`                                                                  |
+| `closing_balance`  | `:62F:` or `:62M:`                                                                  |
+| `amount`           | `:61:` amount and debit/credit mark                                                 |
+| `booking_date`     | `:61:` entry date                                                                   |
+| `value_date`       | `:61:` value date                                                                   |
+| `bank_reference`   | `:61:` reference of the account servicing institution                               |
+| `code.proprietary` | `:61:` transaction type and identification code, `NTRF`, issuer `SWIFT`             |
+| `return`           | `:61:` mark `RC` or `RD`, a reversal                                                |
+| `communication`    | `:86:` after the statement line, unstructured                                       |
+
+Each message is one statement, also when it's one page of a statement in several messages: its balances are then the intermediate balances of that page. Field 86 has no layout of its own, so the counterparty is only filled in by the presets of the banks that structure it.
+
 ### Amounts and dates
 
 Amounts are whole numbers in thousandths, negative for debits, so they can be added without rounding errors: `-9680` is -9.68. A reversal of a credit (`RC`) is a debit and a reversal of a debit (`RD`) is a credit, and `mark` keeps which one it was.
