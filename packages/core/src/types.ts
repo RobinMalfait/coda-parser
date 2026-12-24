@@ -76,7 +76,7 @@ export type Transaction<Source = unknown> = {
   /** The amount in the currency it was sent in, when that's another currency than the account's */
   instructed_amount: { amount: number; currency: string; rate: number | null } | null
   counterparty: Party
-  communication: Communication
+  communication: Communication | null
   /** The parts of a batch, already included in `amount`: CODA's details, CAMT's `TxDtls` */
   details: Transaction<Source>[]
   source: Source
