@@ -145,11 +145,14 @@ function detect(name: string, text: string): Result {
   if (format === 'csv') return readCsv(name, text, undefined)
 
   if (mt940.sniff(text)) return readMT940(text, undefined)
+  if (coda.sniff(text)) return readCoda(text)
 
   // Every format that isn't the file's throws, so their errors say why nothing matched
-  let errors = ['mt940: no :20: line followed by a :60F: or :60M: line']
+  let errors = [
+    'mt940: no :20: line followed by a :60F: or :60M: line',
+    'coda: no header record 0 on the first line',
+  ]
   for (let [candidate, read] of [
-    ['coda', readCoda],
     ['camt', readCamt],
     ['csv', (text: string) => readCsv(name, text, undefined)],
   ] as const) {
@@ -162,16 +165,15 @@ function detect(name: string, text: string): Result {
   throw new Error(`Not a format that can be read:\n${errors.join('\n')}`)
 }
 
-// Until coda has `sniff`, a file is CODA when the parser reads it
 function readCoda(text: string): Result {
+  let parsed = coda.parse(text)
+  let statements = coda.toStatements(parsed)
   return {
     format: 'coda',
     preset: null,
-    confidence: 'likely',
-    reasons: ['the CODA parser read it, without shared statements to check the balances'],
-    problems: [],
-    parsed: coda.parse(text),
-    statements: 'coda has no toStatements yet',
+    ...checked(statements, 'likely', ['sniff found CODA']),
+    parsed,
+    statements,
   }
 }
 
