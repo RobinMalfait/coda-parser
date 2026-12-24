@@ -597,6 +597,51 @@ it('should parse movement 2.3', () => {
   `)
 })
 
+it.each([
+  ['a foreign IBAN', 'BE54805480215856'.padEnd(34) + 'EUR', 'BE54805480215856', 'EUR'],
+  ['a Belgian IBAN', 'BE34359648312345 EUR', 'BE34359648312345', 'EUR'],
+  ['a Belgian account number', '001548226815 EUR0BE', '001548226815', 'EUR'],
+  [
+    'the maximum length',
+    '1234567890123456789012345678901234USD',
+    '1234567890123456789012345678901234',
+    'USD',
+  ],
+  ['spaces', '1234 5678 90'.padEnd(34) + 'USD', '1234 5678 90', 'USD'],
+  ['spaces, without currency', '1234 5678 90', '1234 5678 90', ''],
+  ['no account', '', '', ''],
+])('should parse a counterparty account with %s', (_, zone, number, currency) => {
+  let [{ movements }] = parse(
+    statement(
+      `2100010000${' '.repeat(21)}0000000001767820251214001500000${' '.repeat(53)}25121421401 0`,
+      `2300010000${zone.padEnd(37)}${' '.repeat(78)}0 0`
+    )
+  )
+
+  expect(movements[0].counterparty.account).toEqual({ number, currency })
+})
+
+it('should parse unknown dates as `null`', () => {
+  let zeros = (line: string, position: number) =>
+    line.slice(0, position - 1) + '000000' + line.slice(position + 5)
+  let [header, oldBalance, newBalance, trailer] = statement().split('\n')
+  let movement = `2100010000${' '.repeat(21)}0000000001767820251214001500000${' '.repeat(53)}25121421400 0`
+
+  let [{ balance, movements }] = parse(
+    [
+      header,
+      zeros(oldBalance, 59),
+      zeros(zeros(movement, 48), 116),
+      zeros(newBalance, 58),
+      trailer,
+    ].join('\n')
+  )
+
+  expect(balance.old.date).toBe(null)
+  expect(balance.new?.date).toBe(null)
+  expect(movements).toMatchObject([{ value_date: null, entry_date: null }])
+})
+
 // Structured communications in movement records are spread over the communication zones of records
 // 2.1 (53 characters), 2.2 (53 characters) and 2.3 (43 characters)
 function parseStructuredMovement(communication: string) {

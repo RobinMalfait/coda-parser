@@ -44,7 +44,11 @@ let transaction = fc.record({
   reference: text(21),
   communication: text(53 + 53 + 43),
   customer_reference: text(35),
-  counterparty: text(35),
+  counterparty: fc.record({
+    name: text(35),
+    number: fc.stringMatching(/^([A-Z0-9]{1,34})?$/),
+    currency: fc.constantFrom('EUR', 'USD', ''),
+  }),
   // Up to 3.1 (73 characters), 3.2 (105 characters) and 3.3 (90 characters)
   information: fc.array(text(73 + 105 + 90), { maxLength: 2 }),
 })
@@ -104,7 +108,9 @@ let statement = fc
       function write(type: string, input: (typeof movement)['transaction'], details: unknown[]) {
         let id = { 1: '2', 3: sequence, 7: `${detail++}`.padStart(4, '0') }
         let part2 = input.communication.length > 53 || input.customer_reference !== ''
-        let part3 = input.communication.length > 106 || input.counterparty !== ''
+        let part3 =
+          input.communication.length > 106 ||
+          Object.values(input.counterparty).some((value) => value !== '')
         let link = input.information.length > 0 ? '1' : '0'
 
         lines.push(
@@ -142,7 +148,8 @@ let statement = fc
             record({
               ...id,
               2: '3',
-              48: input.counterparty.padEnd(35),
+              11: input.counterparty.number.padEnd(34) + input.counterparty.currency.padEnd(3),
+              48: input.counterparty.name.padEnd(35),
               83: input.communication.slice(106).padEnd(43),
               126: '0',
               128: link,
@@ -189,7 +196,10 @@ let statement = fc
           reference_number: input.reference,
           communication: { type: 'unstructured', value: input.communication },
           customer_reference: input.customer_reference,
-          counterparty: { name: input.counterparty },
+          counterparty: {
+            name: input.counterparty.name,
+            account: { number: input.counterparty.number, currency: input.counterparty.currency },
+          },
           information: input.information.map((value) => ({
             communication: { type: 'unstructured', value },
           })),

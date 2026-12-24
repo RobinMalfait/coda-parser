@@ -277,7 +277,7 @@ function parseOldBalance(line: string) {
       // This date will be changed only after the next file including movement.
       //
       // As for separate applications, this field contains the creation date of the previous file.
-      date: parseDate(line.slice(58, 64)),
+      date: parseOptionalDate(line.slice(58, 64)),
 
       // Sequence number of the coded statement of account or zeros.
       //
@@ -358,7 +358,6 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
   // Everything in an omitted part is blank
   let part2 = optionalPart2 ?? ' '.repeat(128)
   let part3 = optionalPart3 ?? ' '.repeat(128)
-  let [accountNumber = '', accountCurrency = ''] = part3.slice(10, 47).trim().split(/\s+/g) ?? []
 
   return {
     // Continuous sequence number
@@ -403,7 +402,7 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
     ),
 
     // Entry date DDMMYY
-    entry_date: parseDate(line.slice(115, 121)),
+    entry_date: parseOptionalDate(line.slice(115, 121)),
 
     // Sequence number statement of account on paper or Julian date or zeros.
     //
@@ -446,15 +445,29 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
 
     counterparty: {
       // Counterparty's account number and currency code or blank
-      account: {
-        number: accountNumber,
-        currency: accountCurrency,
-      },
+      account: parseCounterpartyAccount(part3.slice(10, 47)),
 
       // Counterparty's name
       name: part3.slice(47, 82).trim(),
     },
   }
+}
+
+// The specification doesn't tell which account structure (see 7.5) is used for the counterparty, so it
+// has to be derived from the contents
+function parseCounterpartyAccount(input: string) {
+  // Belgian account number, followed by the currency. E.g.: `001548226815 EUR0BE`
+  if (/^\d{12} [A-Z]{3}/.test(input)) {
+    return { number: input.slice(0, 12), currency: input.slice(13, 16) }
+  }
+
+  // Foreign account number or IBAN (34 characters), followed by the currency
+  let currency = input.slice(34).trim()
+  if (currency !== '') return { number: input.slice(0, 34).trim(), currency }
+
+  // Some banks put the currency right behind the account number. E.g.: `BE34359648312345 EUR`
+  let [, number = input.trim(), trailing = ''] = /^(\S+)\s+([A-Z]{3})\s*$/.exec(input) ?? []
+  return { number, currency: trailing }
 }
 
 // Data record 3.1, 3.2 and 3.3 - "information record"
@@ -517,7 +530,7 @@ function parseNewBalance(line: string) {
     balance: parseSignedAmount(line.slice(42, 57), line[41]),
 
     // New balance date (DDMMYY)
-    date: parseDate(line.slice(57, 63)),
+    date: parseOptionalDate(line.slice(57, 63)),
   }
 }
 
@@ -1593,8 +1606,7 @@ function parseSignedAmount(digits: string, sign: string) {
   }
 }
 
-// Date zones in structured communications can be unused, in which case they are blank or contain
-// zeros. A guarantee without fixed term uses `999999` as its maturity date.
+// Date zones can be unused or unknown, in which case they are blank or contain zeros. A guarantee without fixed term uses `999999` as its maturity date.
 function parseOptionalDate(input: string) {
   return /^(0*|9*)$/.test(input) ? null : parseDate(input)
 }
