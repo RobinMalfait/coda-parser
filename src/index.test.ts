@@ -482,6 +482,24 @@ it('should throw when a value in a structured communication is invalid', () => {
   error(`114${'0'.repeat(16)}2412252460`).toThrow('Expected a date, got "2412252460" on line')
 })
 
+it('should throw when a date in a structured communication is incomplete', () => {
+  let error = (communication: string) => expect(() => parseStructuredMovement(communication))
+
+  // Settlement date of a direct debit
+  error('12701012 ').toThrow('Expected a date, got "01012 " on line')
+  error('127 10125').toThrow('Expected a date, got " 10125" on line')
+
+  // Date and time of a card payment
+  error(`114${'0'.repeat(16)}241225103 `).toThrow('Expected a date, got "241225103 " on line')
+  error(`114${'0'.repeat(16)}24122510  `).toThrow('Expected a date, got "24122510  " on line')
+})
+
+it('should parse a date without a time in a structured communication', () => {
+  expect(parseStructuredMovement(`114${'0'.repeat(16)}241225    `)).toMatchObject({
+    date: '2025-12-24',
+  })
+})
+
 it('should throw when records are missing, duplicated or in the wrong order', () => {
   let movement = (sequence: string) =>
     `21${sequence}${' '.repeat(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 0`

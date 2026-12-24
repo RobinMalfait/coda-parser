@@ -1915,7 +1915,14 @@ class StringStream {
 
   // Date zone, optionally with a time. An unused zone is `null`.
   date(length: number) {
-    return parseOptionalDate(this.text(length))
+    let zone = this.take(length)
+    if (zone.trim() === '') return null
+
+    // The time can be unused as well
+    if (length === 10 && zone.endsWith('    ')) zone = zone.slice(0, 6)
+
+    // Not trimmed, because `parseDate` relies on the length. E.g.: `01012 ` is not a date in the year 202
+    return parseOptionalDate(zone)
   }
 }
 
