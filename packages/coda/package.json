@@ -30,7 +30,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/RobinMalfait/coda-parser.git",
+    "url": "git+https://github.com/RobinMalfait/bank-statements.git",
     "directory": "packages/coda"
   },
   "devDependencies": {
