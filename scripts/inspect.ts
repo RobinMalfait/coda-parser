@@ -119,18 +119,8 @@ function statementNode({ account, balance, ...statement }: Statement): Node {
   if (balance.new === null) {
     children.push({ label: join('New balance', dim('none')) })
   } else {
-    let total = statement.movements.reduce((total, movement) => total + movement.amount, 0)
-    let difference = balance.new.balance - balance.old.balance - total
-
     children.push({
-      label: join(
-        'New balance',
-        amount(balance.new.balance),
-        dim(date(balance.new.date)),
-        difference === 0
-          ? good('✓ matches the movements')
-          : bad(`✗ off by ${decimal(difference)} compared to the movements`)
-      ),
+      label: join('New balance', amount(balance.new.balance), dim(date(balance.new.date))),
     })
   }
 

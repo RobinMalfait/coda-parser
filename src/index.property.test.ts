@@ -113,9 +113,14 @@ let statement = fc
     name: text(26),
     description: text(35),
     coda_sequence: digits(3),
-    old: fc.record({ amount, date, sequence: digits(3) }),
+    // The new balance has to fit as well
+    old: fc.record({
+      amount: fc.integer({ min: -(10 ** 14), max: 10 ** 14 }).map(toAmount),
+      date,
+      sequence: digits(3),
+    }),
     // An empty file doesn't have a new balance
-    new: fc.option(fc.record({ amount, date, sequence: digits(3) })),
+    new: fc.option(fc.record({ date, sequence: digits(3) })),
     // The sum of all amounts has to fit in the trailer record
     movements: fc.array(movement, { maxLength: 4 }),
     messages: fc.array(text(80 * 3), { maxLength: 3 }),
@@ -123,6 +128,12 @@ let statement = fc
   // Only an empty file doesn't have a new balance
   .filter((input) => input.new !== null || input.movements.length + input.messages.length === 0)
   .map((input) => {
+    let newBalance = toAmount(
+      input.movements.reduce(
+        (total, { transaction }) => total + transaction.amount.value,
+        input.old.amount.value
+      )
+    )
     let lines = [
       record({
         1: '0',
@@ -307,8 +318,8 @@ let statement = fc
           1: '8',
           2: input.new.sequence,
           5: input.account.zone,
-          42: input.new.amount.sign,
-          43: input.new.amount.zone,
+          42: newBalance.sign,
+          43: newBalance.zone,
           58: input.new.date.zone,
           128: input.messages.length > 0 ? '1' : '0',
         })
@@ -376,7 +387,7 @@ let statement = fc
             coda_sequence_number: input.coda_sequence,
           },
           new: input.new && {
-            balance: input.new.amount.value,
+            balance: newBalance.value,
             date: input.new.date.value,
             sequence_number: input.new.sequence,
           },
@@ -466,12 +477,11 @@ it('should parse every type of structured communication, even when its zones are
               1: '8',
               2: '000',
               5: lines[1].slice(5, 42),
-              42: '0',
-              43: '0'.repeat(15),
+              42: lines[1].slice(42, 58),
               58: '000000',
               128: '0',
             }),
-            lines[lines.length - 1],
+            record({ 1: '9', 17: '000008', 23: '0'.repeat(30), 128: '2' }),
           ].join('\n')
         )
 

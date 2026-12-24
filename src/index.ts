@@ -163,6 +163,14 @@ function parseStatement(records: Line[]) {
       // 8 = new balance
       case '8': {
         newBalance = read(lineNumber, () => parseNewBalance(line))
+
+        if (oldBalance !== null) {
+          let { type, number, currency } = oldBalance.account
+          let account = parseAccount(type, line.slice(4, 41))
+          if (account.number !== number || account.currency !== currency) {
+            throw new Error(`Expected the same account as the old balance on line ${lineNumber}`)
+          }
+        }
         break
       }
 
@@ -210,18 +218,67 @@ function parseStatement(records: Line[]) {
   }
   if (trailer === null) throw new Error(`Missing trailer record in statement on line ${firstLine}`)
 
+  // The trailer and new balance tell whether the file is complete
+  let numberOfRecords = records.filter(({ line }) => /^[1238]/.test(line)).length
+  let { debit, credit } = calculateTotals(movements)
+  let lastLine = records[records.length - 1].lineNumber
+  for (let [name, actual, expected] of [
+    ['number of records', numberOfRecords, trailer.number_of_records],
+    ['total debit amount', debit, trailer.debit_amount],
+    ['total credit amount', credit, trailer.credit_amount],
+  ] as const) {
+    if (actual !== expected) {
+      throw new Error(`Expected the ${name} to be ${expected}, got ${actual} on line ${lastLine}`)
+    }
+  }
+
+  let balance = {
+    old: oldBalance.balance,
+
+    // An empty file (without movements) doesn't have a new balance
+    new: newBalance,
+  }
+  let newBalanceLine = records.find(({ line }) => line[0] === '8')?.lineNumber ?? firstLine
+  read(newBalanceLine, () => checkBalance({ header, balance, movements }))
+
   return {
     header,
     account: oldBalance.account,
-    balance: {
-      old: oldBalance.balance,
-
-      // An empty file (without movements) doesn't have a new balance
-      new: newBalance,
-    },
+    balance,
     movements,
     free_communications: freeCommunications,
     trailer,
+  }
+}
+
+// Details without their total (detail number other than 0000) are not part of the totals
+function calculateTotals(movements: Movement[]) {
+  let debit = 0
+  let credit = 0
+  for (let { amount, detail_sequence } of movements) {
+    if (detail_sequence !== '0000') continue
+    if (amount < 0) debit -= amount
+    else credit += amount
+  }
+  return { debit, credit }
+}
+
+function checkBalance({
+  header,
+  balance,
+  movements,
+}: Pick<Statement, 'header' | 'balance' | 'movements'>) {
+  // An empty file doesn't have a new balance
+  if (balance.new === null && movements.length === 0) return
+
+  // Both balances are zero in a "separate application" (see 7.2.1), it only contains some movements
+  let isSeparateApplication = header.external_application_code !== '00000'
+  if (isSeparateApplication && balance.old.balance === 0 && balance.new?.balance === 0) return
+
+  let { debit, credit } = calculateTotals(movements)
+  let expected = balance.old.balance + credit - debit
+  if (balance.new?.balance !== expected) {
+    throw new Error(`Expected the new balance to be ${expected}, got ${balance.new?.balance}`)
   }
 }
 
@@ -1902,14 +1959,8 @@ function stringifyStatement(statement: Omit<Statement, 'trailer'>, isLast: boole
     )
   }
 
-  let debit = 0
-  let credit = 0
-  for (let { amount, detail_sequence } of movements) {
-    // Details without their total are not part of the sum
-    if (detail_sequence !== '0000') continue
-    if (amount < 0) debit -= amount
-    else credit += amount
-  }
+  checkBalance(statement)
+  let { debit, credit } = calculateTotals(movements)
 
   return [
     '00000' +
