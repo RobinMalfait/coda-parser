@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'fs'
 import path from 'path'
-import { parseArgs, styleText } from 'util'
+import { parseArgs, stripVTControlCharacters, styleText } from 'util'
 import { parse, type Communication, type Movement, type Statement } from '../src/index.ts'
 
 // The amounts in structured communications, every other number can be shown as-is
@@ -29,7 +29,7 @@ const AMOUNTS = new Set([
   'unit_price',
 ])
 
-type Node = { label: string; children?: Node[] }
+type Node = { label: string; value?: string; children?: Node[] }
 
 let dim = (text: string) => styleText('dim', text)
 let bold = (text: string) => styleText('bold', text)
@@ -81,12 +81,25 @@ function decode(bytes: Uint8Array) {
   }
 }
 
+// The values of siblings start in one column, so they read as a table
 function print(nodes: Node[], prefix = '') {
+  let width = Math.max(
+    0,
+    ...nodes.filter((node) => node.value !== undefined).map((node) => visible(node.label))
+  )
   for (let [i, node] of nodes.entries()) {
     let last = i === nodes.length - 1
-    console.log(`${dim(prefix + (last ? '└─ ' : '├─ '))}${node.label}`)
+    let line =
+      node.value === undefined
+        ? node.label
+        : `${node.label}${' '.repeat(width - visible(node.label) + 2)}${node.value}`
+    console.log(`${dim(prefix + (last ? '└─ ' : '├─ '))}${line}`)
     print(node.children ?? [], prefix + (last ? '   ' : '│  '))
   }
+}
+
+function visible(text: string) {
+  return stripVTControlCharacters(text).length
 }
 
 function join(...parts: (string | false | null | undefined)[]) {
@@ -112,20 +125,21 @@ function amount(value: number) {
 
 function statementNode({ account, balance, ...statement }: Statement): Node {
   let children: Node[] = [
-    { label: join('Old balance', amount(balance.old.balance), dim(date(balance.old.date))) },
+    { label: 'Old balance', value: join(amount(balance.old.balance), dim(date(balance.old.date))) },
     ...statement.movements.map(movementNode),
   ]
 
   if (balance.new === null) {
-    children.push({ label: join('New balance', dim('none')) })
+    children.push({ label: 'New balance', value: dim('none') })
   } else {
     children.push({
-      label: join('New balance', amount(balance.new.balance), dim(date(balance.new.date))),
+      label: 'New balance',
+      value: join(amount(balance.new.balance), dim(date(balance.new.date))),
     })
   }
 
   for (let { text } of statement.free_communications) {
-    children.push({ label: join('Message', text) })
+    children.push({ label: 'Message', value: text })
   }
 
   return {
@@ -151,7 +165,12 @@ function movementNode(movement: Movement): Node {
     ),
     children: [
       ...(counterparty.name !== '' || counterparty.account.number !== ''
-        ? [{ label: join(dim('counterparty'), counterparty.name, counterparty.account.number) }]
+        ? [
+            {
+              label: dim('counterparty'),
+              value: join(counterparty.name, counterparty.account.number),
+            },
+          ]
         : []),
       ...communicationNodes('communication', movement.communication),
       ...movement.information.flatMap((information) =>
@@ -166,14 +185,15 @@ function communicationNodes(name: string, communication: Communication): Node[] 
   switch (communication.type) {
     case 'unstructured': {
       if (communication.value === '') return []
-      return [{ label: join(dim(name), communication.value) }]
+      return [{ label: dim(name), value: communication.value }]
     }
 
     case 'structured': {
       let { type, code, code_description, ...fields } = communication
       return [
         {
-          label: join(dim(name), `${code_description} ${dim(`(${code})`)}`),
+          label: dim(name),
+          value: `${code_description} ${dim(`(${code})`)}`,
           children: fieldNodes(fields),
         },
       ]
@@ -181,7 +201,10 @@ function communicationNodes(name: string, communication: Communication): Node[] 
 
     case 'unknown': {
       return [
-        { label: join(dim(name), bad(`unknown type ${communication.code}`), communication.value) },
+        {
+          label: dim(name),
+          value: join(bad(`unknown type ${communication.code}`), communication.value),
+        },
       ]
     }
 
@@ -195,8 +218,8 @@ function communicationNodes(name: string, communication: Communication): Node[] 
 function fieldNodes(fields: object): Node[] {
   return Object.entries(fields).flatMap(([key, value]): Node[] => {
     if (value === null || value === '') return []
-    if (AMOUNTS.has(key)) return [{ label: join(dim(key), decimal(value)) }]
+    if (AMOUNTS.has(key)) return [{ label: dim(key), value: decimal(value) }]
     if (typeof value === 'object') return [{ label: dim(key), children: fieldNodes(value) }]
-    return [{ label: join(dim(key), `${value}`.replaceAll('\n', ', ')) }]
+    return [{ label: dim(key), value: `${value}`.replaceAll('\n', ', ') }]
   })
 }
