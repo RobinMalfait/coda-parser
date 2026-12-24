@@ -1,5 +1,5 @@
 {
-  "name": "coda-parser",
+  "name": "@robinmalfait/coda-parser",
   "version": "1.0.1",
   "description": "Parse and create Belgian CODA (.cod) bank statements",
   "type": "module",
@@ -36,5 +36,8 @@
   "devDependencies": {
     "fast-check": "^5.0.1",
     "mitata": "^1.0.34"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

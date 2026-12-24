@@ -4,7 +4,7 @@ Parsers for bank statement exports, published as separate npm packages.
 
 | Package                                                       | Format                                                                      |
 | ------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [`coda-parser`](./packages/coda)                              | Belgian CODA (`.cod`) statements                                            |
+| [`@robinmalfait/coda-parser`](./packages/coda)                | Belgian CODA (`.cod`) statements                                            |
 | [`@robinmalfait/camt-parser`](./packages/camt)                | ISO 20022 CAMT statements (not usable yet)                                  |
 | [`@robinmalfait/bank-statements`](./packages/bank-statements) | Reads any supported export and detects its format and bank (not usable yet) |
 
@@ -26,6 +26,6 @@ pnpm format
 Each package has its own version and changelog, and is released on its own:
 
 ```sh
-pnpm --filter coda-parser publish
-git tag coda-parser@x.y.z
+pnpm --filter @robinmalfait/coda-parser publish
+git tag @robinmalfait/coda-parser@x.y.z
 ```

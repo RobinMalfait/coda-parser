@@ -3,7 +3,7 @@
 Parses Belgian bank statements in the [CODA 2.7](./resources/standard-coda-2.7-en.pdf) format.
 
 ```ts
-import { parse } from 'coda-parser'
+import { parse } from '@robinmalfait/coda-parser'
 
 // A file can contain multiple statements
 for (let statement of parse(contents)) {
@@ -68,7 +68,7 @@ Rates, percentages and quantities are regular decimal numbers. The only exceptio
 `stringify` is the inverse of `parse`, it returns the contents of a `.cod` file:
 
 ```ts
-import { parse, stringify } from 'coda-parser'
+import { parse, stringify } from '@robinmalfait/coda-parser'
 
 let contents = stringify(parse(original))
 ```
