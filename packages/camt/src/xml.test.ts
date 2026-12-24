@@ -131,6 +131,7 @@ describe('throws with the line and the column', () => {
       'Expected one attribute b in "urn:p" on line 1, column 44',
     ],
     ['<a xmlns:p=""/>', 'Expected a namespace for the p prefix, got "" on line 1, column 4'],
+
     [
       '<p:1 xmlns:p="urn:p"/>',
       'Expected a local name that starts with a letter or "_", got "p:1" on line 1, column 2',
@@ -146,6 +147,12 @@ describe('throws with the line and the column', () => {
   ])('%j', (input, message) => {
     expect(() => parse(input)).toThrowError(new Error(message))
   })
+})
+
+it('throws with the start of a long value', () => {
+  expect(() => parse(`<?xml version="${'1'.repeat(1000)}"?><a/>`)).toThrowError(
+    'Expected a version such as "1.0", got "1111111111111111111111111111111111111111…" on line 1, column 15'
+  )
 })
 
 // A document type declaration can declare entities that read other files, or expand to gigabytes
