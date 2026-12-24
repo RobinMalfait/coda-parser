@@ -342,6 +342,61 @@ it('should map a returned SEPA direct debit', () => {
   })
 })
 
+it('should map the return of a SEPA direct debit when record 2.2 leaves it blank', () => {
+  let communication = `127241226110${'BE69ZZZ0123456789'.padEnd(35)}${'MANDATE-42'.padEnd(97)}1AC04`
+  let [statement] = toStatements(
+    parse(
+      file([
+        {
+          amount: -4250,
+          records: movement({ id: '00010000', amount: -4250, structured: true, communication }),
+        },
+      ])
+    )
+  )
+
+  expect(statement.transactions[0].return).toEqual({ type: 'reject', reason: 'AC04' })
+})
+
+it('should map the ultimate debtor of a credit and the ultimate creditor of a debit', () => {
+  // 008 = ultimate creditor, 009 = ultimate debtor: name (70) and identification code (35)
+  let information = (id: string, code: string, name: string) => {
+    let communication = `${code}${name.padEnd(70)}${'ID'.padEnd(35)}`
+    return [
+      record({
+        1: '31',
+        3: id,
+        11: 'BANKREF'.padEnd(21),
+        32: '00150000',
+        40: '1',
+        41: communication.slice(0, 73),
+        126: '1',
+        128: '0',
+      }),
+      record({ 1: '32', 3: id, 11: communication.slice(73).padEnd(105), 126: '0', 128: '0' }),
+    ]
+  }
+  let records = (sequence: string, amount: number) => [
+    ...movement({ id: `${sequence}0000`, amount, link: true }),
+    ...information(`${sequence}0001`, '008', 'ULTIMATE CREDITOR'),
+    ...information(`${sequence}0002`, '009', 'ULTIMATE DEBTOR'),
+  ]
+
+  let [statement] = toStatements(
+    parse(
+      file([
+        { amount: 100, records: records('0001', 100) },
+        { amount: -100, records: records('0002', -100) },
+      ])
+    )
+  )
+
+  expect(statement.transactions.map(({ counterparty }) => counterparty.ultimate)).toEqual([
+    'ULTIMATE DEBTOR',
+    'ULTIMATE CREDITOR',
+  ])
+})
+
 it('should map the original amount of a transaction in another currency', () => {
   // 105 = Original amount: gross amount in the currency of the account (15), in the original
   // currency (15), rate (12, 4 + 8), currency (3), structured communication (12), country (2) and
@@ -401,6 +456,15 @@ it('should only accept references and accounts that pass their check digits', ()
           amount: 300,
           records: movement({ id: '00030000', amount: 300, communication: 'Thank you' }),
         },
+        {
+          amount: 400,
+          records: movement({
+            id: '00040000',
+            amount: 400,
+            structured: true,
+            communication: '100rf18 5390 0754 7034',
+          }),
+        },
       ])
     )
   )
@@ -409,6 +473,8 @@ it('should only accept references and accounts that pass their check digits', ()
     { type: 'unknown', value: '111050940657' },
     { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' },
     { type: 'unstructured', value: 'Thank you' },
+    // In the electronic form, as it is written on paper
+    { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' },
   ])
   expect(statement.transactions[0].counterparty.account).toMatchObject({
     number: 'BE68539007547035',

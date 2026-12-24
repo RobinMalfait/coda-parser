@@ -1135,8 +1135,14 @@ function parseCommunicationDetail(line: string, type: string) {
              */
             coupon_amount: stream.number(8, 6),
 
-            // Type of amount (1 = dividend; 2 = interest)
-            amount_type: COUPON_TYPES[stream.take(1)] ?? UNKNOWN,
+            // Type of amount
+            //
+            // 1 = dividend
+            // 2 = interest
+            amount_type: stream.number(1),
+            get amount_type_description() {
+              return COUPON_TYPES[this.amount_type] ?? UNKNOWN
+            },
 
             /**
              * Foreign tax rate (in the currency of payment)
@@ -1231,7 +1237,7 @@ function parseCommunicationMovement(line: string, type: string) {
             type: 'structured' as const,
             code: 103 as const,
             code_description: 'Number (e.g. of the cheque, of the card, etc.)',
-            value: stream.take(12),
+            value: stream.text(12),
           }
 
         // Original amount of the transaction
@@ -1302,7 +1308,7 @@ function parseCommunicationMovement(line: string, type: string) {
 
             // Minimum
             // 1 = Minimum applicable
-            // 0 = Minimum not applicable
+            // 2 = Minimum not applicable
             minimum: stream.text(1) === '1',
 
             /**
@@ -2305,8 +2311,6 @@ function stringifyCommunication(communication: Communication): string {
     }
 
     case 11: {
-      let { amount_type: amountType } = communication
-      let type = Object.keys(COUPON_TYPES).find((type) => COUPON_TYPES[type] === amountType)
       return (
         code +
         writeText(communication.order_number, 13) +
@@ -2318,7 +2322,7 @@ function stringifyCommunication(communication: Communication): string {
         writeText(communication.name, 40) +
         writeText(communication.currency, 3) +
         writeNumber(communication.coupon_amount, 8, 6) +
-        (type ?? '0') +
+        writeNumber(communication.amount_type, 1) +
         writeNumber(communication.foreign_tax_rate, 15) +
         writeText(communication.nature, 24) +
         writeText(communication.coupon_number, 6) +
@@ -2701,7 +2705,9 @@ function collapseWhitespace(input: string) {
   return start === 0 ? input : result + input.slice(start)
 }
 
-const CENTURY = Math.floor(new Date().getFullYear() / 100)
+// The specification has no century for two-digit years. The clock can't decide it either, or the
+// same file would read differently in another century. MT940 reads them as 20YY as well.
+const CENTURY = 20
 
 const UNKNOWN = '<Unknown>'
 
