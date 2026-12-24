@@ -88,8 +88,9 @@ let { transactions } = parse(bytes, options)
 
 `assumed` lists the settings no value settled, such as `'date'` when no day is above 12, or
 `'decimal'` when every amount is a whole number or has 3 decimals, like `1.500`. They're the Belgian
-defaults then, DMY and a decimal comma, and an app should let the user confirm them. Files without a
-header aren't supported.
+defaults then, DMY and a decimal comma, and an app should let the user confirm them. Only the
+columns of amounts, and those whose name it doesn't know, settle the decimal mark, so a reference
+like `12.34` doesn't. Files without a header aren't supported.
 
 ## Specification
 

@@ -199,26 +199,36 @@ export function guess(input: string | Uint8Array): Guess {
   let names = header.cells.map(normalize)
 
   let all = names.map((_, index) => index)
-  // A column without a name, or with the name of another one, can't be referred to by its name
-  let usable = all.filter((index) => names[index] !== '' && names.indexOf(names[index]) === index)
+  // A column without a name, or with the name of another one, can't be referred to by its name:
+  // `parse` throws on a name that several columns have
+  let count = new Map<string, number>()
+  for (let cell of header.cells) count.set(cell.trim(), (count.get(cell.trim()) ?? 0) + 1)
+  let usable = all.filter(
+    (index) => names[index] !== '' && count.get(header.cells[index].trim()) === 1
+  )
   let values = all.map((index) =>
     body.map((row) => row.cells[index].trim()).filter((value) => value !== '')
   )
 
   let dates = values.map((found) =>
-    DATE_FORMATS.filter((format) => found.every((value) => reads(() => parseDate(value, format))))
+    DATE_FORMATS.filter((format) => found.every((value) => isDateIn(value, format)))
   )
   let isDate = (index: number) => values[index].length > 0 && dates[index].length > 0
 
+  // Only money says which decimal mark a file uses: a reference like `12.34` or a date like
+  // `01.02.26` doesn't, and would outvote an amount like `1.500`
   let decimal = guessDecimal(
-    usable.filter((index) => !isDate(index)).flatMap((index) => values[index])
+    usable
+      .filter((index) => !isDate(index) && isMoneyName(names[index]))
+      .flatMap((index) => values[index])
   )
-  let isAmount = (index: number) =>
-    values[index].length > 0 &&
-    !isDate(index) &&
-    values[index].every((value) =>
-      reads(() => parseDecimalAmount(value, { decimal: decimal.mark }))
-    )
+  let amounts = all.map(
+    (index) =>
+      values[index].length > 0 &&
+      !isDate(index) &&
+      values[index].every((value) => isAmountIn(value, decimal.mark))
+  )
+  let isAmount = (index: number) => amounts[index]
 
   function fits(kind: Kind, index: number) {
     if (values[index].length === 0) return true
@@ -279,11 +289,26 @@ export function guess(input: string | Uint8Array): Guess {
     let amounts = free().filter(isAmount)
     // Two columns of which each row fills one are money in and out: the one with minuses goes out,
     // or else the first, as in `Debit;Credit` and `Paid out,Paid in`.
-    let pair = amounts
-      .flatMap((first, at) => amounts.slice(at + 1).map((second) => [first, second] as const))
-      .find(([first, second]) =>
-        body.every((row) => (row.cells[first].trim() === '') !== (row.cells[second].trim() === ''))
-      )
+    //
+    // The rows a column fills, as `1` and `0`, so the column that fills the other rows is one
+    // lookup away instead of a comparison with every other column.
+    let filled = (index: number, empty: string, value: string) =>
+      body.map((row) => (row.cells[index].trim() === '' ? empty : value)).join('')
+    let byRows = new Map<string, number[]>()
+    for (let index of amounts) {
+      let key = filled(index, '0', '1')
+      let indexes = byRows.get(key)
+      if (indexes) indexes.push(index)
+      else byRows.set(key, [index])
+    }
+    let pair: [number, number] | undefined
+    for (let first of amounts) {
+      let second = byRows.get(filled(first, '1', '0'))?.find((index) => index > first)
+      if (second !== undefined) {
+        pair = [first, second]
+        break
+      }
+    }
     if (pair) {
       let [first, second] = pair
       let minus = values[second].some(
@@ -328,15 +353,16 @@ export function guess(input: string | Uint8Array): Guess {
     if (longest !== null) take('description', longest.index)
   }
 
+  // Without quoting the header, because it's a guess, and could be a row of someone's payments
   let bookingDate = one('booking_date')
   if (bookingDate === undefined) {
     throw new Error(
-      `Expected a column with dates, got ${quote(header.cells)} on line ${header.line}`
+      `Expected a column with dates in the header on line ${header.line}, which has ${header.cells.length} columns`
     )
   }
   if (amount === null) {
     throw new Error(
-      `Expected a column with amounts, got ${quote(header.cells)} on line ${header.line}`
+      `Expected a column with amounts in the header on line ${header.line}, which has ${header.cells.length} columns`
     )
   }
 
@@ -418,7 +444,7 @@ function guessLayout(text: string) {
   let at = rows.findIndex((row) => row.cells.length === width)
   let header = rows[at]
   let isData = header.cells.some((cell) =>
-    DATE_FORMATS.some((format) => reads(() => parseDate(cell.trim(), format)))
+    DATE_FORMATS.some((format) => isDateIn(cell.trim(), format))
   )
   if (isData) throw new Error(`Expected a header with column names on line ${header.line}`)
 
@@ -472,9 +498,42 @@ function readMarks(value: string): DecimalMark | null {
 
   let mark: DecimalMark = value.charCodeAt(last) === COMMA ? ',' : '.'
   let other: DecimalMark = mark === ',' ? '.' : ','
-  if (commas > 0 && points > 0) return mark
-  if (commas + points > 1) return other
-  return value.length - last - 1 === 3 ? null : mark
+  let says: DecimalMark | null
+  if (commas > 0 && points > 0) says = mark
+  else if (commas + points > 1) says = other
+  else says = value.length - last - 1 === 3 ? null : mark
+
+  // Only when it's an amount with that mark, so `01.02.26` doesn't say comma, since its points
+  // don't separate groups of 3 digits
+  return says !== null && isAmountIn(value, says) ? says : null
+}
+
+// A name that holds money as `NAMES` reads it, or one it doesn't know. The first name that fits a
+// role is the one `guess` reads, so `Bedrag in munt` is an amount and not a currency.
+function isMoneyName(name: string) {
+  let first = NAMES.find(([, , pattern]) => matches(name, pattern))
+  return first === undefined || first[1] === 'amount'
+}
+
+// Throwing costs more than the rest of `guess` for a wide file of text, so a value that doesn't
+// start like a number isn't parsed
+function isAmountIn(value: string, decimal: DecimalMark) {
+  let first = value.charCodeAt(0)
+  let digit = first === PLUS || first === MINUS ? value.charCodeAt(1) : first
+  return isDigit(digit) && reads(() => parseDecimalAmount(value, { decimal }))
+}
+
+// Only digits and the format's 2 separators can be a date, which is checked first for the same
+// reason
+function isDateIn(value: string, format: DateFormat) {
+  let separator = format.separator.charCodeAt(0)
+  let separators = 0
+  for (let i = 0; i < value.length; i++) {
+    let code = value.charCodeAt(i)
+    if (code === separator) separators++
+    else if (!isDigit(code)) return false
+  }
+  return separators === 2 && reads(() => parseDate(value, format))
 }
 
 // Lowercase and without accents, so `Libellé` reads as `libelle`. NFD writes an accented letter as
@@ -496,8 +555,4 @@ function reads(read: () => unknown) {
   } catch {
     return false
   }
-}
-
-function quote(cells: string[]) {
-  return cells.map((cell) => `"${cell.trim()}"`).join(', ')
 }
