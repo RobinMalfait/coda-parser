@@ -59,6 +59,9 @@ statement.transactions[0].counterparty.name // 'HOTEL RESERVATION'
 - Only booked entries (`Sts` `BOOK`) become transactions, because only those add up to the closing
   balance. The others stay in `source`.
 - The opening balance is `OPBD`, or `PRCD` without one, and the closing balance is `CLBD`.
+- The opening balance and the booked entries add up to the closing balance, otherwise
+  `toStatements` throws. A statement whose balances and entries aren't all in one currency, that
+  is one page of several, or that has an entry with a proprietary status isn't checked.
 - The counterparty is the creditor when money goes out and the debtor when it comes in. A reversal
   (`RvslInd`) turns this around, because its original operation went the other way.
 - An entry with one `TxDtls` takes its details. An entry with more is a batch, and each `TxDtls`

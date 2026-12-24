@@ -815,6 +815,22 @@ function expectedTransaction(version: Version, entry: GeneratedEntry) {
   })
 }
 
+// The opening balance and the booked entries make the closing balance, when they're all in one
+// currency
+function addsUp(statement: ReturnType<typeof expectedStatement>) {
+  let { opening_balance: opening, closing_balance: closing, transactions } = statement
+  if (opening === null || closing === null) return true
+  let currencies = new Set([
+    opening.currency,
+    closing.currency,
+    ...transactions.map((t) => t.currency),
+  ])
+  if (currencies.size > 1) return true
+  let total = opening.amount
+  for (let transaction of transactions) total += transaction.amount
+  return total === closing.amount
+}
+
 function expectedStatement(version: Version, statement: GeneratedStatement) {
   let balance = (code: string) => {
     let found = statement.input.balances.find(([type]) => type === code)
@@ -853,7 +869,13 @@ it('maps the booked entries of every statement to transactions', async () => {
         .chain((version) => message(version).map((message) => ({ version, message }))),
       ({ version, message }) => {
         let expected = message.statements.map((statement) => expectedStatement(version, statement))
-        expect(toStatements(parse(message.xml))).toEqual(expected)
+        if (expected.every(addsUp)) {
+          expect(toStatements(parse(message.xml))).toEqual(expected)
+        } else {
+          expect(() => toStatements(parse(message.xml))).toThrowError(
+            /^Expected a closing balance of -?\d+\.\d{3}, got -?\d+\.\d{3} in Document\/BkToCstmrStmt\/Stmt\[\d+\]$/
+          )
+        }
       }
     )
   )

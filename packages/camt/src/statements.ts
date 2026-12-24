@@ -32,7 +32,7 @@ type BankTransactionCode = Entry['bank_transaction_code']
 type Source = Entry | TransactionDetails
 
 export function toStatements(message: Message): Statement<CamtStatement, Source>[] {
-  return message.statements.map((statement) => {
+  return message.statements.map((statement, i) => {
     let transactions: Transaction<Source>[] = []
     for (let entry of statement.entries) {
       // BOOK, PDNG or INFO. Only booked entries add up to the closing balance, so the others stay
@@ -42,21 +42,67 @@ export function toStatements(message: Message): Statement<CamtStatement, Source>
       }
     }
 
+    // The opening balance is OPBD, or the closing balance of the previous statement, PRCD
+    let opening = toBalance(
+      findBalance(statement.balances, 'OPBD') ?? findBalance(statement.balances, 'PRCD')
+    )
+    let closing = toBalance(findBalance(statement.balances, 'CLBD'))
+    if (isComplete(message, statement)) {
+      checkBalances(opening, transactions, closing, `Document/BkToCstmrStmt/Stmt[${i + 1}]`)
+    }
+
     return {
       account: toAccount(statement.account, statement.account.servicer?.bic ?? null),
       sequence: statement.legal_sequence,
       // Required up to version 07, otherwise the message's. Only its date, as other formats have
       // it, without moving it to another time zone.
       created_at: (statement.created_at ?? message.group_header.created_at).slice(0, 10),
-      // The opening balance is OPBD, or the closing balance of the previous statement, PRCD
-      opening_balance: toBalance(
-        findBalance(statement.balances, 'OPBD') ?? findBalance(statement.balances, 'PRCD')
-      ),
-      closing_balance: toBalance(findBalance(statement.balances, 'CLBD')),
+      opening_balance: opening,
+      closing_balance: closing,
       transactions,
       source: statement,
     }
   })
+}
+
+// A page of a message or a statement has only some of its entries, and a proprietary status
+// doesn't say whether its entry was booked
+function isComplete(message: Message, statement: CamtStatement) {
+  for (let pagination of [message.group_header.pagination, statement.pagination]) {
+    if (pagination !== null && (Number(pagination.page) !== 1 || !pagination.last)) return false
+  }
+  return statement.entries.every((entry) => entry.status.type === 'code')
+}
+
+// The opening balance and the booked entries add up to the closing balance, as in every other
+// format. Amounts in another currency can't be added up.
+function checkBalances(
+  opening: Balance | null,
+  transactions: Transaction<Source>[],
+  closing: Balance | null,
+  path: string
+) {
+  if (opening === null || closing === null || opening.currency !== closing.currency) return
+  if (transactions.some((transaction) => transaction.currency !== closing.currency)) return
+
+  let total = opening.amount
+  for (let transaction of transactions) {
+    total += transaction.amount
+    if (!Number.isSafeInteger(total)) {
+      throw new Error(`Expected entries that add up to a smaller amount in ${path}`)
+    }
+  }
+  if (total !== closing.amount) {
+    throw new Error(
+      `Expected a closing balance of ${formatAmount(total)}, got ${formatAmount(closing.amount)} in ${path}`
+    )
+  }
+}
+
+function formatAmount(thousandths: number) {
+  let sign = thousandths < 0 ? '-' : ''
+  let absolute = Math.abs(thousandths)
+  return `${sign}${Math.trunc(absolute / 1000)}.${`${absolute % 1000}`.padStart(3, '0')}`
 }
 
 function toTransaction(entry: Entry): Transaction<Source> {
