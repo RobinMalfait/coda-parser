@@ -475,6 +475,12 @@ it('should parse movement 2.1', () => {
   `)
 })
 
+it('should not parse an empty amount with a debit sign as `-0`', () => {
+  let movement = `2100010000${' '.repeat(21)}1${'0'.repeat(15)}25121400150000${'0'.padEnd(54)}25121421400 0`
+
+  expect(parse(statement(movement))[0].movements[0].amount).toBe(0)
+})
+
 it('should parse movement 2.2', () => {
   expect(
     parse(
