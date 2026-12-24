@@ -1,0 +1,17 @@
+{
+  "name": "@robinmalfait/bank-statements",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Read bank statement exports and detect their format and bank",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "author": "Robin Malfait",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobinMalfait/coda-parser.git",
+    "directory": "packages/bank-statements"
+  }
+}
