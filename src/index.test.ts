@@ -1158,7 +1158,7 @@ it('should throw when the totals do not add up', () => {
   error(5, 38, '000000000000001').toThrow(
     'Expected the total credit amount to be 1, got 9680 on line 5'
   )
-  error(4, 43, '000000000000001').toThrow('Expected the new balance to be 4013780, got 1')
+  error(4, 43, '000000000000001').toThrow('Expected the new balance to be 4013780, got 1 on line 4')
   error(4, 5, '999').toThrow('Expected the same account as the old balance on line 4')
 })
 

@@ -238,7 +238,8 @@ function parseStatement(records: Line[]) {
     // An empty file (without movements) doesn't have a new balance
     new: newBalance,
   }
-  read(firstLine, () => checkBalance({ header, balance, movements }))
+  let newBalanceLine = records.find(({ line }) => line[0] === '8')?.lineNumber ?? firstLine
+  read(newBalanceLine, () => checkBalance({ header, balance, movements }))
 
   return {
     header,
