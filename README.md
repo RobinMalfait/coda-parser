@@ -12,6 +12,9 @@ This repository only holds bank statement formats, such as CODA, CAMT, MT940 and
 
 ## Development
 
+How the code is written is in [principles](./docs/principles.md), and how the packages fit together
+in [architecture](./docs/architecture.md).
+
 ```sh
 pnpm install
 pnpm test
