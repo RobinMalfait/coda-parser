@@ -1,0 +1,70 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-24
+
+### Added
+
+- Add support for CODA 2.7
+- Add `stringify` to create the contents of a `.cod` file
+- Support files with multiple statements
+- Export the `Statement`, `Movement`, `Information` and `Communication` types
+
+### Changed
+
+- `parse` returns an array of statements
+- `parse` throws, with the line number, when a file doesn't follow the specification, or when its totals don't add up
+- Amounts are whole numbers in thousandths, so you can add them without rounding errors
+- Dates are strings instead of `Date` objects, because CODA doesn't specify a timezone
+- Details are nested in the movement they belong to, and information in the movement it's about
+- Communications always have a `type`: `unstructured`, `structured` or `unknown`
+
+#### Upgrading from 0.0.3
+
+```diff
+- let statement = parse(contents)
++ for (let statement of parse(contents)) {
++   // A file can contain multiple statements
++ }
+
+- statement.balance.old.account
++ statement.account
+
+- movement.amount // 2767.82
++ movement.amount / 1000 // 2767.82, `amount` is 2767820
+
+- movement.value_date // Date
++ movement.value_date // '2014-12-25'
+
+- statement.information
++ movement.information
+
+- movement.communication_type // 'unstructured'
+- movement.communication // 'Some message'
++ movement.communication.type // 'unstructured'
++ movement.communication.value // 'Some message'
+
+- movement.communication.type // 101
++ movement.communication.code // 101
+```
+
+- `statement.movements` only contains the movements themselves. If you filtered out details to calculate a total, you don't have to anymore: these are in `movement.details`.
+- `balance.new` is `null` for files without movements.
+
+### Removed
+
+- Remove `record_identification`, `article_code`, `link_code` and `balance.new.account`
+
+### Fixed
+
+- Fix multiple fields that were read from the wrong position or with the wrong number of decimals, e.g. the old balance and the `sequence_number` of movements
+- Fix counterparty accounts and unknown dates
+
+[unreleased]: https://github.com/RobinMalfait/coda-parser/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/RobinMalfait/coda-parser/releases/tag/v1.0.0

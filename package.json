@@ -1,7 +1,7 @@
 {
   "name": "coda-parser",
-  "version": "0.0.3",
-  "description": "Parse .cod files",
+  "version": "1.0.0",
+  "description": "Parse and create Belgian CODA (.cod) bank statements",
   "type": "module",
   "exports": {
     ".": {
@@ -20,7 +20,8 @@
     "inspect": "node scripts/inspect.ts",
     "format": "prettier . --write",
     "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --minify && tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
   },
   "prettier": {
     "printWidth": 100,
@@ -34,6 +35,10 @@
   ],
   "author": "Robin Malfait",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobinMalfait/coda-parser.git"
+  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "fast-check": "^5.0.1",
