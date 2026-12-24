@@ -1,0 +1,58 @@
+# MT940 parser
+
+Not published yet. Parses bank statements in the SWIFT [MT 940 Customer Statement Message](https://www2.swift.com/knowledgecentre/publications/us9m_20240719/2.0?topic=mt940.htm) format, as banks export them in `.sta`, `.940`, `.mt940` or `.txt` files.
+
+```ts
+import { parse } from '@robinmalfait/mt940-parser'
+
+// A file can contain multiple statements, or multiple pages of one statement
+for (let statement of parse(contents)) {
+  console.log(statement.account.identification, statement.closing_balance.amount)
+
+  for (let transaction of statement.transactions) {
+    console.log(transaction.value_date, transaction.amount / 1000, transaction.information)
+  }
+}
+```
+
+It reads every field of an MT940 message: `:20:`, `:21:`, `:25:` and `:25P:`, `:28C:`, `:60F:` and `:60M:`, `:61:` with the `:86:` that follows it, `:62F:` and `:62M:`, `:64:`, `:65:` and the `:86:` about the statement as a whole. Messages can be wrapped in the SWIFT envelope (`{1:…}{2:…}{4:` … `-}`), whose blocks are kept as they are.
+
+### Information to the account owner
+
+Banks use `:86:` in their own way: some write free text, others code words such as `/NAME/…/REMI/…` or subfields such as `?20…?32…`. The parser keeps its lines as they are, joined with `\n`, and doesn't guess which layout it is. Presets for specific banks in [`@robinmalfait/bank-statements`](../bank-statements) read them.
+
+### Amounts and dates
+
+Amounts are whole numbers in thousandths, negative for debits, so they can be added without rounding errors: `-9680` is -9.68. A reversal of a credit (`RC`) is a debit and a reversal of a debit (`RD`) is a credit, and `mark` keeps which one it was.
+
+Dates are strings such as `'2025-12-24'`, because MT940 has no timezone. The entry date of a statement line has no year, so it gets the year that puts it closest to the value date, which can be the previous or the next year around New Year.
+
+### Errors
+
+`parse` throws when a file doesn't follow the specification, instead of returning incomplete or incorrect data. The error contains the line number:
+
+```
+Expected a closing balance (:62F: or :62M:), got :86: on line 12
+```
+
+This includes files that don't add up: the opening balance and the statement lines have to equal the closing balance. The lengths of text fields aren't checked, because banks write longer lines than the specification allows and a longer text doesn't change how the rest reads. Everything else is: tags, their order, dates, amounts, codes, the number of lines, and lines that start with `:` or `-` inside a field.
+
+## Specification
+
+The code cites these documents next to the fields it reads. They're linked rather than kept in this repository, because Swift and the banks don't allow redistributing them: Swift's guides are "all rights reserved", and the [Swift Standards IPR Policy](https://www.swift.com/about-us/legal/ipr-policies/swift-standards-ipr-policy-end-user-license-agreement) only licenses using the standards to build software.
+
+- **Swift, Category 9 - Cash Management and Customer Status, Message Reference Guide, Standards MT November 2024** ([swift.com](https://www2.swift.com/go/book/cat9), behind a login; [public copy from BNP Paribas Poland](https://www.bnpparibas.pl/_fileserver/item/1547155)): the MT 940 Customer Statement Message, pages 45 to 58. This is the specification.
+- **Swift, Standards MT November 2025, General Information** ([swift.com](https://www2.swift.com/knowledgecentre/rest/v1/publications/usgi_20250718/2.0/usgi_20250718.pdf)): 6.2 Field Structure, page 42, on tags, line breaks and the characters a line can't start with.
+- **ING, Format Description Structured MT940 & MT942 (Version 4), v6.0** ([assets.ing.com](https://assets.ing.com/m/4dac40a51dd3ec00/original/ING-Format-Description-Structured-MT940-MT942-1.pdf)): the blocks around a message, page 12.
+- **ING, Swift MT940 & MT942 reporting formats in InsideBusiness Payments** ([assets.ing.com](https://assets.ing.com/m/5f4411ca5643dd0d/original/MT940-MT942-Format-description-for-IBP.pdf)): the field examples the tests use.
+- **National Bank of Canada, Electronic statements in SWIFT format** ([nbc.ca](https://www.nbc.ca/content/dam/bnc/outils-apps/entreprises/guides/user-guide-mt940-mt101.pdf)): more examples the tests use.
+
+bunq, Wise and Revolut publish no description of their MT940 exports. Their presets in [`@robinmalfait/bank-statements`](../bank-statements/src/presets/intl) describe what is known about each layout and where it comes from.
+
+## Development
+
+```sh
+pnpm test
+pnpm typecheck
+pnpm bench
+```
