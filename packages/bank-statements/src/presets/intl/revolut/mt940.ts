@@ -1,6 +1,6 @@
-import { isValidIban, normalizeIban } from '@robinmalfait/bank-statement-core'
+import { isValidIban, normalizeIban, quote } from '@robinmalfait/bank-statement-core'
 import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
-import { consistsOf, isDigit, update } from '../../read.ts'
+import { isDigit, update } from '../../read.ts'
 
 export const bank = { name: 'Revolut', bic: ['REVOLT21'] }
 
@@ -57,19 +57,40 @@ export function toStatements(statements: ReturnType<typeof parse>) {
 function parseSubfields(information: string | null, where: string) {
   if (information === null) return []
 
+  let fail = () =>
+    new Error(`Expected subfields such as ^20…, got ${quote(information)} in ${where}`)
+
   // Each subfield starts on a new line. Whether a value that continues on the next line needs its
   // line break isn't known yet, so it keeps it.
-  let [before, ...parts] = information.replaceAll('\n^', '^').split('^')
-  let subfields = parts.map((part) => ({ code: part.slice(0, 2), value: part.slice(2) }))
-  if (
-    before !== '' ||
-    subfields.length === 0 ||
-    subfields.some(({ code }) => code.length !== 2 || !consistsOf(code, isDigit))
-  ) {
-    throw new Error(
-      `Expected subfields such as ^20…, got ${JSON.stringify(information)} in ${where}`
-    )
+  let subfields: { code: string; value: string }[] = []
+  for (let line of information.split('\n')) {
+    let value = line
+    if (startsSubfield(line, 0)) {
+      subfields.push({ code: line.slice(1, 3), value: line.slice(3) })
+      value = line.slice(3)
+    } else if (subfields.length > 0) {
+      subfields.at(-1)!.value += `\n${line}`
+    } else {
+      throw fail()
+    }
+
+    // A merchant can put `^` and 2 digits in its name, which would read as a subfield of its own,
+    // such as a counterparty in ^32. A subfield inside a line could be either, so it isn't guessed.
+    for (let i = value.indexOf('^'); i !== -1; i = value.indexOf('^', i + 1)) {
+      if (startsSubfield(value, i)) throw fail()
+    }
   }
 
   return subfields
 }
+
+// `^` and a number of 2 digits
+function startsSubfield(line: string, start: number) {
+  return (
+    line.charCodeAt(start) === CARET &&
+    isDigit(line.charCodeAt(start + 1)) &&
+    isDigit(line.charCodeAt(start + 2))
+  )
+}
+
+const CARET = 0x5e
