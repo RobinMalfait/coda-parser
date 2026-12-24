@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add the multiple file code to the trailer, `multiple_file_code`
 - Add the extension zone of an IBAN of a Belgian account number (account structure 2), `extension_zone`
+- `toStatements` fills `counterparty.ultimate` with the ultimate debtor (009) of a credit and the ultimate creditor (008) of a debit
+- `toStatements` reads the `return` from communication 127 when record 2.2 leaves it blank
 - Add `toStatements`, which maps parsed statements to the shared `Statement` and `Transaction` types of `@robinmalfait/bank-statement-core`, with the IBAN of the account and the counterparty
 - Add `sniff`, which tells whether a text looks like a CODA file without parsing it
 
@@ -24,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ```
 
 - Depend on `@robinmalfait/bank-statement-core`
+- The type of amount of a coupon (011) is its code, `amount_type`, with its description in `amount_type_description`, so `stringify` writes back a code other than 1 or 2 instead of `0`
+
+```diff
+- communication.amount_type // 'dividend'
++ communication.amount_type // 1
++ communication.amount_type_description // 'dividend'
+```
+
+- Two-digit years are always 20YY, instead of in the century of the clock when the package is loaded
 
 ### Fixed
 
@@ -37,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Throw when an information record's detail number doesn't go up, instead of only when it repeats the previous one
 - Throw when a statement follows a trailer whose multiple file code says it's the last file
 - `stringify` throws on an IBAN of a Belgian account number longer than 31 characters, more than 4 lines in communication 002, 004 or 005, and free communications without a new balance, instead of writing what `parse` reads differently or rejects
+- `toStatements` recognizes an RF creditor reference with spaces or lowercase letters, and returns it without them
+- Remove the padding from the number of communication 103
 - `stringify` starts the detail number of a long free communication at 0000 again after 9999, instead of throwing
 
 ## [1.0.1] - 2026-12-24

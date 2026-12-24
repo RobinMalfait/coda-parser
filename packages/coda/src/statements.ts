@@ -65,11 +65,26 @@ function toTransaction(movement: Movement, currency: string): Transaction<Moveme
 
   let address: Address | null = null
   let counterpartyName = counterparty.name
+  let ultimate: string | null = null
   for (let { communication } of movement.information) {
-    if (communication.type !== 'structured' || communication.code !== 1) continue
-    let lines = [communication.address, communication.locality].filter((line) => line !== '')
-    if (lines.length > 0) address = { lines, country: null }
-    counterpartyName ||= communication.name
+    if (communication.type !== 'structured') continue
+    switch (communication.code) {
+      case 1: {
+        let lines = [communication.address, communication.locality].filter((line) => line !== '')
+        if (lines.length > 0) address = { lines, country: null }
+        counterpartyName ||= communication.name
+        break
+      }
+
+      // The counterparty of a debit is the creditor (008), of a credit the debtor (009)
+      case 8:
+      case 9: {
+        if (communication.code === (movement.amount < 0 ? 8 : 9)) {
+          ultimate ||= communication.name || null
+        }
+        break
+      }
+    }
   }
 
   let account: Account | null = null
@@ -109,7 +124,11 @@ function toTransaction(movement: Movement, currency: string): Transaction<Moveme
     },
     purpose: movement.purpose || null,
     category_purpose: movement.category_purpose || null,
-    return: toReturn(movement.r_transaction_type, movement.r_reason),
+    // In data record 2.2, or in the SEPA direct debit (127) when that's blank
+    return:
+      movement.r_transaction_type === '' && directDebit !== null
+        ? toReturn(`${directDebit.type_of_r_transaction}`, directDebit.reason)
+        : toReturn(movement.r_transaction_type, movement.r_reason),
     instructed_amount:
       original !== null && original.currency !== '' && original.currency !== currency
         ? {
@@ -126,7 +145,7 @@ function toTransaction(movement: Movement, currency: string): Transaction<Moveme
       name: counterpartyName || null,
       account,
       address,
-      ultimate: null,
+      ultimate,
     },
     communication: toCommunication(movement.communication),
     details: movement.details.map((detail) => toTransaction(detail, currency)),
@@ -146,10 +165,11 @@ function toCommunication(communication: Movement['communication']): Communicatio
 
     case 'structured': {
       switch (communication.code) {
-        // ISO 11649 structured creditor reference
+        // ISO 11649 structured creditor reference, in its electronic form without spaces
         case 100: {
-          return isValidCreditorReference(communication.value)
-            ? { type: 'structured', scheme: 'RF', reference: communication.value }
+          let reference = normalizeIban(communication.value)
+          return isValidCreditorReference(reference)
+            ? { type: 'structured', scheme: 'RF', reference }
             : { type: 'unknown', value: communication.value }
         }
 

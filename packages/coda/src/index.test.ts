@@ -566,6 +566,10 @@ it('should throw when a date in a structured communication is incomplete', () =>
   error(`114${'0'.repeat(16)}24122510  `).toThrow('Expected a date, got "24122510  " on line')
 })
 
+it('should parse a number (103) shorter than its zone without its padding', () => {
+  expect(parseStructuredMovement('1031234567')).toMatchObject({ code: 103, value: '1234567' })
+})
+
 it('should parse a date without a time in a structured communication', () => {
   expect(parseStructuredMovement(`114${'0'.repeat(16)}241225    `)).toMatchObject({
     date: '2025-12-24',
@@ -1168,6 +1172,7 @@ it.each([
   ['1', 'dividend'],
   ['2', 'interest'],
   ['0', '<Unknown>'], // Unused zone
+  ['7', '<Unknown>'],
 ])('should parse the type of amount of a coupon (011): %s = %s', (code, type) => {
   let communication = parseStructuredInformation(
     [
@@ -1191,7 +1196,8 @@ it.each([
   )
 
   expect(communication).toMatchObject({
-    amount_type: type,
+    amount_type: Number(code),
+    amount_type_description: type,
     coupon_amount: 3.5,
     nominal_value: 35000,
   })
