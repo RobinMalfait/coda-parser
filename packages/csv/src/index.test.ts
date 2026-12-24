@@ -327,6 +327,60 @@ describe('guess', () => {
     expect(guess(csv)).toMatchObject({ options: { decimal: ',' }, assumed: [] })
   })
 
+  it('reads the decimal mark from the columns that hold money only', () => {
+    // `1.500` could be either, which a reference or a date with points doesn't settle
+    for (let reference of ['ABC', '12.34', '01.02.26']) {
+      let csv = `Datum;Bedrag;Referentie\n24/12/2026;1.500;${reference}\n`
+      let { options, assumed } = guess(csv)
+
+      expect(options).toMatchObject({ decimal: ',', columns: { amount: 'Bedrag' } })
+      expect(assumed).toEqual(['decimal'])
+      expect(parse(csv, options).transactions[0].amount).toBe(1_500_000)
+    }
+
+    // A column it doesn't know the name of can hold money, but `01.02.26` isn't an amount
+    let csv = 'Datum;Bedrag;Kenmerk\n13/02/2026;12.50;01.02.26\n14/02/2026;-3.10;03.04.26\n'
+    let { options } = guess(csv)
+    expect(options).toMatchObject({ decimal: '.', columns: { amount: 'Bedrag' } })
+    expect(parse(csv, options).transactions.map((row) => row.amount)).toEqual([12_500, -3_100])
+  })
+
+  it('leaves out the columns whose name another one has, which parse can not refer to', () => {
+    let csv = 'Datum;Bedrag;Omschrijving;Omschrijving\n24/12/2026;1,00;Koffie;Thee\n'
+    let { options } = guess(csv)
+
+    expect(options.columns).toEqual({ booking_date: 'Datum', amount: 'Bedrag' })
+    expect(parse(csv, options).transactions[0].amount).toBe(1000)
+  })
+
+  it('reads a file with tens of thousands of columns in well under a second', () => {
+    // A file of 2 rows, 40,000 columns of text, took 6.5 s
+    let text = (value: (i: number) => string) =>
+      Array.from({ length: 40_000 }, (_, i) => value(i)).join(';')
+    let csv = `Datum;Bedrag;${text((i) => `c${i}`)}\n24/12/2026;1,00;${text(() => 'x')}\n`
+
+    let start = performance.now()
+    let { options } = guess(csv)
+    let elapsed = performance.now() - start
+
+    expect(options.columns).toMatchObject({ booking_date: 'Datum', amount: 'Bedrag' })
+    expect(elapsed).toBeLessThan(1000)
+  })
+
+  it('finds the credit and debit columns among thousands of amounts in well under a second', () => {
+    // 6,000 columns of amounts took 5.2 s, comparing every pair of them
+    let names = Array.from({ length: 6_000 }, (_, i) => `c${i}`)
+    let amounts = Array.from({ length: 6_000 }, (_, i) => `${i},50`)
+    let csv = `Datum;${names.join(';')};X;Y\n24/12/2026;${amounts.join(';')};1,00;\n25/12/2026;${amounts.join(';')};;2,00\n`
+
+    let start = performance.now()
+    let { options } = guess(csv)
+    let elapsed = performance.now() - start
+
+    expect(options.columns.amount).toEqual({ credit: 'Y', debit: 'X' })
+    expect(elapsed).toBeLessThan(1000)
+  })
+
   it('says which settings no value settled', () => {
     let csv = 'Datum;Bedrag\n01/02/2026;-12\n03/04/2026;1.500\n'
 
@@ -344,11 +398,16 @@ describe('guess', () => {
     ['01/02/2026;1,00\n02/02/2026;2,00\n', 'Expected a header with column names on line 1'],
     [
       'Wanneer;Wat\nmorgen;koffie\n',
-      'Expected a column with dates, got "Wanneer", "Wat" on line 1',
+      'Expected a column with dates in the header on line 1, which has 2 columns',
     ],
     [
       'Datum;Wat\n01/02/2026;koffie\n',
-      'Expected a column with amounts, got "Datum", "Wat" on line 1',
+      'Expected a column with amounts in the header on line 1, which has 2 columns',
+    ],
+    // The header is a guess, so a row of payments without one isn't quoted
+    [
+      '20261224;12,50;Jan Peeters\n20261225;-3,00;Piet Janssens\n',
+      'Expected a column with dates in the header on line 1, which has 3 columns',
     ],
   ])('throws on %j', (csv, message) => {
     expect(() => guess(csv)).toThrow(new Error(message))
