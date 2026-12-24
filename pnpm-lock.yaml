@@ -242,6 +242,10 @@ importers:
       '@robinmalfait/mt940-parser':
         specifier: workspace:^
         version: link:../mt940
+    devDependencies:
+      fast-check:
+        specifier: ^5.0.1
+        version: 5.0.1
 
   packages/camt:
     dependencies:

@@ -239,3 +239,79 @@ it('should quote a value, cut to its start', () => {
   )
   expect(quote('a\nb')).toBe('"a\\nb"')
 })
+
+// ISO 7064 MOD 97-10, written with a BigInt instead of one character at a time: the check digits are
+// 98 minus the remainder of the reference with `00` as its check digits and the first 4 characters
+// moved to the end
+function checkDigits(prefix: string, body: string) {
+  let numeric = [...`${body}${prefix}00`]
+    .map((char) => (/\d/.test(char) ? char : `${char.charCodeAt(0) - 55}`))
+    .join('')
+  return `${98n - (BigInt(numeric) % 97n)}`.padStart(2, '0')
+}
+
+it('should accept exactly one pair of check digits for each IBAN and creditor reference', () => {
+  fc.assert(
+    fc.property(
+      fc.oneof(
+        fc.tuple(fc.stringMatching(/^[A-Z]{2}$/), fc.stringMatching(/^[A-Z0-9]{1,30}$/)),
+        fc.tuple(fc.constant('RF'), fc.stringMatching(/^[A-Z0-9]{1,21}$/))
+      ),
+      ([prefix, body]) => {
+        let isValid = (value: string) =>
+          prefix === 'RF' ? isValidCreditorReference(value) : isValidIban(value)
+        let valid = Array.from({ length: 100 }, (_, i) => String(i).padStart(2, '0')).filter(
+          (check) => isValid(`${prefix}${check}${body}`)
+        )
+
+        expect(valid).toEqual([checkDigits(prefix, body)])
+        expect(Number(valid[0])).toBeGreaterThanOrEqual(2)
+        expect(Number(valid[0])).toBeLessThanOrEqual(98)
+      }
+    )
+  )
+})
+
+it('should quote the first 40 characters of a value', () => {
+  fc.assert(
+    fc.property(fc.string({ maxLength: 200, unit: 'binary' }), (value) => {
+      let quoted = JSON.parse(quote(value)) as string
+
+      if (value.length <= 40) {
+        expect(quoted).toBe(value)
+      } else {
+        expect(quoted).toBe(`${value.slice(0, 40)}…`)
+      }
+    })
+  )
+})
+
+it('should read an amount or a date, or throw an error that quotes at most 40 characters', () => {
+  fc.assert(
+    fc.property(
+      fc.oneof(
+        fc.string({ maxLength: 500 }),
+        fc.stringMatching(/^[-+]?[0-9 .,]{0,500}$/),
+        fc.stringMatching(/^[0-9/]{0,500}$/)
+      ),
+      fc.constantFrom(',', '.'),
+      (value, decimal) => {
+        for (let read of [
+          () => parseDecimalAmount(value, { decimal }),
+          () => parseDate(value, { order: 'DMY', separator: '/' }),
+        ]) {
+          let result
+          try {
+            result = read()
+          } catch (error) {
+            let [, quoted] = (error as Error).message.split(/got (?=")/)
+            expect([...(JSON.parse(quoted) as string)].length).toBeLessThanOrEqual(41)
+            continue
+          }
+          // A zero amount is 0, never -0
+          if (typeof result === 'number') expect(Object.is(result, -0)).toBe(false)
+        }
+      }
+    )
+  )
+})

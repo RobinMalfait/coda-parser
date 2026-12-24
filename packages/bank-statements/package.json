@@ -20,5 +20,8 @@
     "@robinmalfait/bank-statement-core": "workspace:^",
     "@robinmalfait/csv-parser": "workspace:^",
     "@robinmalfait/mt940-parser": "workspace:^"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1"
   }
 }

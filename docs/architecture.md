@@ -116,7 +116,8 @@ of statements for a busy account.
 A pnpm workspace. The root holds what every package shares: Prettier, TypeScript, Vitest, the
 `devEngines` that pin pnpm, Node and Bun, and `tsconfig.base.json`, which each package's
 `tsconfig.json` extends. `pnpm test`, `pnpm typecheck` and `pnpm build` run in every package that
-has them: `bank-statements` isn't built, because it isn't published yet.
+has them: `bank-statements` isn't built, because it isn't published yet. `pnpm test` also runs the
+tests in `scripts/`.
 
 `pnpm inspect` in the root detects the format and the preset of real files, and shows the parser's
 own result next to the shared statements, or with `--sniff` only the format, the accounts and

@@ -417,3 +417,161 @@ it('should read the IBAN in the account identification, with or without the curr
     )
   )
 })
+
+it('should read a file the same with a byte order mark in front of it', () => {
+  fc.assert(
+    fc.property(statement, ({ lines }) => {
+      let file = lines.join('\n')
+
+      expect(parse(`\ufeff${file}`)).toEqual(parse(file))
+      expect(sniff(`\ufeff${file}`)).toBe(true)
+    })
+  )
+})
+
+// Field 25: option P has the identifier code on the next line, the field without an option has none
+it('should throw on an identifier code in the field without option P, or none with option P', () => {
+  fc.assert(
+    fc.property(statement, ({ lines }) => {
+      let at = lines.findIndex((line) => line.startsWith(':25'))
+      let swapped = lines[at].startsWith(':25P:')
+        ? lines.with(at, `:25:${lines[at].slice(5)}`)
+        : lines.with(at, `:25P:${lines[at].slice(4)}`)
+
+      expect(() => parse(swapped.join('\n'))).toThrow(`on line ${at + 1}`)
+    })
+  )
+})
+
+// Fields 20 and 21 must not start or end with a slash '/' and must not contain two consecutive
+// slashes '//'
+it('should throw on a reference with a slash at its start or end, or two in a row', () => {
+  fc.assert(
+    fc.property(
+      statement,
+      fc.constantFrom(':20:', ':21:'),
+      fc.nat(),
+      fc.constantFrom('start', 'end', 'inside'),
+      ({ lines }, tag, position, where) => {
+        let at = lines.findIndex((line) => line.startsWith(tag))
+        fc.pre(at !== -1)
+
+        let reference = lines[at].slice(4)
+        let i = position % (reference.length + 1)
+        let changed =
+          where === 'start'
+            ? `/${reference}`
+            : where === 'end'
+              ? `${reference}/`
+              : `${reference.slice(0, i)}//${reference.slice(i)}`
+
+        expect(() => parse(lines.with(at, `${tag}${changed}`).join('\n'))).toThrow(
+          `Expected a reference without a slash at its start or end, or "//", got`
+        )
+      }
+    )
+  )
+})
+
+// Transaction type S: the identification code is the message type of a SWIFT message, 100 to 999
+it('should only read an S transaction type with a message type of 100 to 999', () => {
+  fc.assert(
+    fc.property(date, fc.stringMatching(/^[A-Z0-9]{3}$/), (value, code) => {
+      let read = () =>
+        parse(
+          [
+            ':20:REF',
+            ':25:1',
+            ':28C:1',
+            `:60F:C${value.zone}EUR0,`,
+            `:61:${value.zone}C0,S${code}NONREF`,
+            `:62F:C${value.zone}EUR0,`,
+            '-',
+          ].join('\n')
+        )
+
+      if (/^[1-9]\d\d$/.test(code)) {
+        expect(read()[0].transactions[0].identification_code).toBe(code)
+      } else {
+        expect(read).toThrow(`Expected the message type of a SWIFT transfer, got "S${code}"`)
+      }
+    })
+  )
+})
+
+// The entry date has no year, so it's the day in the year before, the same year or the year after
+// that's closest to the value date. One that's as close in two years, or further than half a year,
+// can't be told apart.
+it('should read the entry date as the closest day with that month and day', () => {
+  fc.assert(
+    fc.property(
+      date,
+      fc.integer({ min: 1, max: 12 }),
+      fc.integer({ min: 1, max: 31 }),
+      (value, month, day) => {
+        let year = value.value.getUTCFullYear()
+        let candidates = [year - 1, year, year + 1]
+          .map((candidate) => new Date(Date.UTC(candidate, month - 1, day)))
+          .filter((candidate) => candidate.getUTCDate() === day)
+          .map((candidate) => ({
+            iso: candidate.toISOString().slice(0, 10),
+            days: Math.abs(candidate.getTime() - Date.parse(value.iso)) / 86_400_000,
+          }))
+          .sort((a, z) => a.days - z.days)
+        let [closest, next] = candidates
+        let expected =
+          closest === undefined || closest.days > 183 || closest.days === next?.days
+            ? null
+            : closest.iso
+
+        let entry = `${month}`.padStart(2, '0') + `${day}`.padStart(2, '0')
+        let read = () =>
+          parse(
+            [
+              ':20:REF',
+              ':25:1',
+              ':28C:1',
+              `:60F:C${value.zone}EUR0,`,
+              `:61:${value.zone}${entry}C0,NTRFNONREF`,
+              `:62F:C${value.zone}EUR0,`,
+              '-',
+            ].join('\n')
+          )[0].transactions[0].entry_date
+
+        if (expected === null) {
+          expect(read).toThrow(`Expected an entry date within half a year of ${value.iso}`)
+        } else {
+          expect(read()).toBe(expected)
+        }
+      }
+    ),
+    { numRuns: 1_000 }
+  )
+})
+
+// An error quotes what it couldn't read, but only its start, because a field can hold someone's
+// payments
+it('should quote at most 40 characters of a field in an error', () => {
+  fc.assert(
+    fc.property(
+      statement,
+      fc.nat(),
+      fc.string({ minLength: 100, maxLength: 2_000 }),
+      ({ lines }, which, garbage) => {
+        let at = which % (lines.length - 1)
+        let error: Error | null = null
+        try {
+          parse(lines.with(at, `${lines[at]}${garbage}`).join('\n'))
+        } catch (caught) {
+          error = caught as Error
+        }
+        fc.pre(error !== null)
+
+        for (let [quoted] of error.message.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+          expect([...(JSON.parse(quoted) as string)].length).toBeLessThanOrEqual(41)
+        }
+        expect(error.message).not.toContain(garbage.slice(41))
+      }
+    )
+  )
+})
