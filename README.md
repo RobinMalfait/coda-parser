@@ -2,14 +2,14 @@
 
 Parsers for bank statement exports, published as separate npm packages.
 
-| Package                                                       | Format                                                                      |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [`@robinmalfait/coda-parser`](./packages/coda)                | Belgian CODA (`.cod`) statements                                            |
-| [`@robinmalfait/bank-statement-core`](./packages/core)        | The shared types and helpers for amounts, dates, IBANs and references       |
-| [`@robinmalfait/camt-parser`](./packages/camt)                | ISO 20022 CAMT.053 statements (not published yet)                           |
-| [`@robinmalfait/csv-parser`](./packages/csv)                  | The CSV exports of banks (not published yet)                                |
-| [`@robinmalfait/mt940-parser`](./packages/mt940)              | SWIFT MT940 statements (not published yet)                                  |
-| [`@robinmalfait/bank-statements`](./packages/bank-statements) | Reads any supported export and detects its format and bank (not usable yet) |
+| Package                                                       | Format                                                                                                            |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [`@robinmalfait/coda-parser`](./packages/coda)                | Belgian CODA (`.cod`) statements, on npm as `coda-parser` until its next release                                  |
+| [`@robinmalfait/bank-statement-core`](./packages/core)        | The shared types and helpers for amounts, dates, IBANs and references (not published yet)                         |
+| [`@robinmalfait/camt-parser`](./packages/camt)                | ISO 20022 CAMT.053 statements (not published yet)                                                                 |
+| [`@robinmalfait/csv-parser`](./packages/csv)                  | The CSV exports of banks (not published yet)                                                                      |
+| [`@robinmalfait/mt940-parser`](./packages/mt940)              | SWIFT MT940 statements (not published yet)                                                                        |
+| [`@robinmalfait/bank-statements`](./packages/bank-statements) | The presets of specific banks, and later reading any export with its format and bank detected (not published yet) |
 
 This repository only holds bank statement formats, such as CODA, CAMT, MT940 and the CSV exports of banks, and presets for how specific banks use them. Parsers for anything else belong elsewhere.
 
@@ -32,10 +32,11 @@ pnpm --silent inspect path/to/file.csv --json
 ```
 
 `pnpm inspect` in a parser's package reads the files as that format only. `--sniff` shows only the
-format, the accounts and how many statements and transactions there are. It takes `--preset`,
-`--account` and `--currency` too, see [`scripts/inspect.ts`](./scripts/inspect.ts).
+format, the accounts and how many statements and transactions there are. It takes `--format`,
+`--preset`, `--account` and `--currency` too, see [`scripts/inspect.ts`](./scripts/inspect.ts).
 
-Each package has its own version and changelog, and is released on its own:
+Each package has its own version, and its own changelog once it's released. Packages are released
+on their own:
 
 ```sh
 pnpm --filter @robinmalfait/coda-parser publish
