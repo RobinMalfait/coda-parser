@@ -4,9 +4,10 @@
   "type": "module",
   "scripts": {
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "tsc --noEmit && pnpm -r typecheck",
     "build": "pnpm -r build",
-    "format": "prettier . --write"
+    "format": "prettier . --write",
+    "inspect": "node scripts/inspect.ts"
   },
   "prettier": {
     "printWidth": 100,

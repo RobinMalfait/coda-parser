@@ -24,7 +24,14 @@ pnpm test
 pnpm typecheck
 pnpm build
 pnpm format
+
+# Detect the format and bank of real files, and show what each parser read
+pnpm inspect path/to/file.csv path/to/other.xml
+pnpm --silent inspect path/to/file.csv --json
 ```
+
+`pnpm inspect` in a parser's package reads the files as that format only. It takes `--preset`,
+`--account` and `--currency` too, see [`scripts/inspect.ts`](./scripts/inspect.ts).
 
 Each package has its own version and changelog, and is released on its own:
 

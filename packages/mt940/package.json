@@ -14,6 +14,7 @@
     "test": "vitest run",
     "tdd": "vitest watch",
     "bench": "node src/index.bench.ts",
+    "inspect": "node ../../scripts/inspect.ts --format mt940",
     "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --minify --packages external && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"
   },
