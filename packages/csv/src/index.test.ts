@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decode, parse, type Options } from '.'
+import { decode, guess, parse, type Options } from '.'
 
 let options: Options = {
   delimiter: ';',
@@ -177,5 +177,125 @@ describe('parse', () => {
     expect(() => parse('Datum;In;Out\n01/02/2026;-1;\n', { ...options, columns })).toThrow(
       'Expected a positive amount in column "In" on line 2'
     )
+  })
+})
+
+describe('guess', () => {
+  it('reads the columns of an export it has no preset for', () => {
+    let csv = [
+      'Rekening;Boekingsdatum;Valutadatum;Bedrag;Saldo;Munt;Tegenpartij;Naam van de tegenpartij;Straat en nummer;Postcode en gemeente;Mededeling',
+      'BE68539007547034;13/01/2026;12/01/2026;-45,30;100,00;EUR;BE71096123456769;Supermarkt;Markt 1;9000 Gent;Boodschappen',
+      'BE68539007547034;14/01/2026;14/01/2026;1.200,00;1.300,00;EUR;BE62510007547061;Werkgever NV;;;Loon',
+    ].join('\r\n')
+
+    expect(guess(csv)).toEqual({
+      options: {
+        delimiter: ';',
+        decimal: ',',
+        date: { order: 'DMY', separator: '/' },
+        columns: {
+          account: 'Rekening',
+          booking_date: 'Boekingsdatum',
+          value_date: 'Valutadatum',
+          amount: 'Bedrag',
+          balance: 'Saldo',
+          currency: 'Munt',
+          counterparty_name: 'Naam van de tegenpartij',
+          counterparty_account: 'Tegenpartij',
+          counterparty_address: ['Straat en nummer', 'Postcode en gemeente'],
+          communication: 'Mededeling',
+        },
+      },
+      assumed: [],
+    })
+  })
+
+  it('reads the columns from their values when the names are unknown', () => {
+    let csv = [
+      'When,What,Nr,Received,Spent,Left',
+      '2026-01-13,Coffee shop,000123456789012,,-3.50,96.50',
+      '2026-01-14,Salary,000123456789013,"1,200.00",,"1,296.50"',
+    ].join('\n')
+
+    expect(guess(csv)).toEqual({
+      options: {
+        delimiter: ',',
+        decimal: '.',
+        date: { order: 'YMD', separator: '-' },
+        columns: {
+          booking_date: 'When',
+          amount: { credit: 'Received', debit: 'Spent' },
+          description: 'What',
+        },
+      },
+      assumed: [],
+    })
+  })
+
+  it('finds the header below more lines than the table has', () => {
+    let csv = [
+      'Boekingsdatum vanaf;01/01/2026',
+      'Boekingsdatum tot en met;31/01/2026',
+      'Laatste saldo;1.234,56 EUR',
+      ';',
+      'Rekening;Boekingsdatum;Bedrag;Devies',
+      'BE68539007547034;28/01/2026;-8,40;EUR',
+      'BE68539007547034;27/01/2026;-1.120,00;EUR',
+    ].join('\r\n')
+
+    expect(guess(csv).options.columns).toEqual({
+      account: 'Rekening',
+      booking_date: 'Boekingsdatum',
+      amount: 'Bedrag',
+      currency: 'Devies',
+    })
+  })
+
+  it('reads a name as what it says only when its values fit', () => {
+    let csv = [
+      'Datum;Bedrag in EUR;Tegenpartij;Saldo',
+      '13/01/2026;-12,40;BE12AB;1.234.567',
+      '14/01/2026;2.650,00;BE34CD;1.237.217',
+    ].join('\n')
+
+    expect(guess(csv).options.columns).toEqual({
+      booking_date: 'Datum',
+      amount: 'Bedrag in EUR',
+      counterparty_name: 'Tegenpartij',
+      balance: 'Saldo',
+    })
+  })
+
+  it('reads several thousands separators as such', () => {
+    let csv = 'Datum;Bedrag\n13/01/2026;-12\n14/01/2026;1.234.567\n'
+
+    expect(guess(csv)).toMatchObject({ options: { decimal: ',' }, assumed: [] })
+  })
+
+  it('says which settings no value settled', () => {
+    let csv = 'Datum;Bedrag\n01/02/2026;-12\n03/04/2026;1.500\n'
+
+    expect(guess(csv)).toMatchObject({
+      options: { decimal: ',', date: { order: 'DMY', separator: '/' } },
+      assumed: ['date', 'decimal'],
+    })
+  })
+
+  it.each([
+    [
+      'Datum;Bedrag\n01/02/2026;1\n'.replaceAll(';', ''),
+      'Expected a CSV file with at least two columns',
+    ],
+    ['01/02/2026;1,00\n02/02/2026;2,00\n', 'Expected a header with column names on line 1'],
+    [
+      'Wanneer;Wat\nmorgen;koffie\n',
+      'Expected a column with dates, got "Wanneer", "Wat" on line 1',
+    ],
+    [
+      'Datum;Wat\n01/02/2026;koffie\n',
+      'Expected a column with amounts, got "Datum", "Wat" on line 1',
+    ],
+  ])('throws on %j', (csv, message) => {
+    expect(() => guess(csv)).toThrow(new Error(message))
   })
 })

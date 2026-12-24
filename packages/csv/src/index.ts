@@ -1,6 +1,7 @@
 import { parseDate, parseDecimalAmount, type DateFormat } from '@robinmalfait/bank-statement-core'
 import { parseCurrency, readRows, toText } from './read.ts'
 
+export { guess } from './guess.ts'
 export { decode } from './read.ts'
 
 export type Delimiter = ';' | ',' | '\t' | '|'

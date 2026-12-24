@@ -1,5 +1,5 @@
 import { bench, do_not_optimize, run, summary } from 'mitata'
-import { parse, type Options } from './index.ts'
+import { guess, parse, type Options } from './index.ts'
 
 // A KBC export of a busy account: about 20,000 movements in a year
 let header =
@@ -37,6 +37,7 @@ let options: Options = {
 let megabytes = (year.length / 1024 / 1024).toFixed(2)
 summary(() => {
   bench(`a year (${megabytes} MB): parse`, () => do_not_optimize(parse(year, options)))
+  bench(`a year (${megabytes} MB): guess`, () => do_not_optimize(guess(year)))
 })
 
 await run()
