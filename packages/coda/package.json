@@ -18,16 +18,9 @@
     "tdd": "vitest watch",
     "bench": "node src/index.bench.ts",
     "inspect": "node scripts/inspect.ts",
-    "format": "prettier . --write",
     "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --minify && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
-  },
-  "prettier": {
-    "printWidth": 100,
-    "semi": false,
-    "singleQuote": true,
-    "trailingComma": "es5"
   },
   "keywords": [
     "coda",
@@ -37,33 +30,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/RobinMalfait/coda-parser.git"
+    "url": "git+https://github.com/RobinMalfait/coda-parser.git",
+    "directory": "packages/coda"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
     "fast-check": "^5.0.1",
-    "mitata": "^1.0.34",
-    "prettier": "^3.10.3",
-    "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
-  },
-  "devEngines": {
-    "packageManager": {
-      "name": "pnpm",
-      "version": "12.30.1",
-      "onFail": "download"
-    },
-    "runtime": [
-      {
-        "name": "node",
-        "version": "26.15.1",
-        "onFail": "download"
-      },
-      {
-        "name": "bun",
-        "version": "1.5.0",
-        "onFail": "download"
-      }
-    ]
+    "mitata": "^1.0.34"
   }
 }
