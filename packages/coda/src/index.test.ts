@@ -1364,6 +1364,67 @@ it('should not stringify values that do not fit in the file', () => {
   expect(stringifyWith({ value_date: '1925-12-14' })).toThrow('Expected a date')
 })
 
+it('should not stringify what parse would read differently', () => {
+  let movement = `2100010000${' '.repeat(21)}0${'9680'.padStart(15, '0')}25121400150000${'0'.padEnd(54)}25121421400 1`
+  let information = `3100010001${' '.repeat(21)}001120000${' '.repeat(85)}0 0`
+  let message = `4 00010000${' '.repeat(22)}${'MESSAGE'.padEnd(95)}0`
+  let account = '2155BE68539007547034'.padEnd(35)
+  let [result] = parse(
+    statement(
+      `1${account}ABCEUR${'0'.repeat(16)}241224${' '.repeat(61)}255`,
+      movement,
+      information,
+      message
+    )
+  )
+  let roundtrip = (changes: Partial<Statement>) => () =>
+    parse(stringify([{ ...result, ...changes }]))
+
+  // The extension zone of an IBAN of a Belgian account number
+  expect(result.account).toMatchObject({ number: 'BE68539007547034', extension_zone: 'ABC' })
+  expect(roundtrip({})()).toMatchObject([{ account: result.account }])
+  expect(roundtrip({ account: { ...result.account, number: 'BE'.padEnd(32, '0') } })).toThrow(
+    'Expected at most 31 characters, got 32'
+  )
+
+  // A free communication without a new balance, which only an empty file can have
+  expect(roundtrip({ movements: [], balance: { ...result.balance, new: null } })).toThrow(
+    'Expected a new balance before the free communications'
+  )
+
+  // The detail number of a free communication starts at 0000 again after 9999
+  let text = 'X'.repeat(80) + 'Y'.repeat(80)
+  expect(
+    roundtrip({ free_communications: [{ sequence: '0001', detail_sequence: '9999', text }] })()
+  ).toMatchObject([{ free_communications: [{ detail_sequence: '9999', text }] }])
+
+  // At most 4 lines of 35 characters in communication 002, 004 and 005
+  let [movementWithLines] = result.movements
+  let withLines = (value: string) =>
+    roundtrip({
+      movements: [
+        {
+          ...movementWithLines,
+          information: [
+            {
+              ...movementWithLines.information[0],
+              communication: {
+                type: 'structured',
+                code: 2,
+                code_description: 'Communication from the bank',
+                value,
+              },
+            },
+          ],
+        },
+      ],
+    })
+  expect(withLines('A\nB\nC\nD')()[0].movements[0].information[0].communication).toMatchObject({
+    value: 'A\nB\nC\nD',
+  })
+  expect(withLines('A\nB\nC\nD\nE')).toThrow('Expected at most 4 lines, got 5')
+})
+
 it('should be possible to store statements as JSON', async () => {
   let contents = await readFile(new URL('./samples/sample1.cod', import.meta.url), 'utf8')
   let statements = parse(contents)

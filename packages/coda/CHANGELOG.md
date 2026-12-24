@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add the multiple file code to the trailer, `multiple_file_code`
+- Add the extension zone of an IBAN of a Belgian account number (account structure 2), `extension_zone`
 - Add `toStatements`, which maps parsed statements to the shared `Statement` and `Transaction` types of `@robinmalfait/bank-statement-core`, with the IBAN of the account and the counterparty
 - Add `sniff`, which tells whether a text looks like a CODA file without parsing it
 
@@ -35,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Throw when the next code of a movement or information record doesn't match the parts that follow it
 - Throw when an information record's detail number doesn't go up, instead of only when it repeats the previous one
 - Throw when a statement follows a trailer whose multiple file code says it's the last file
+- `stringify` throws on an IBAN of a Belgian account number longer than 31 characters, more than 4 lines in communication 002, 004 or 005, and free communications without a new balance, instead of writing what `parse` reads differently or rejects
+- `stringify` starts the detail number of a long free communication at 0000 again after 9999, instead of throwing
 
 ## [1.0.1] - 2026-12-24
 
