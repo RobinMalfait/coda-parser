@@ -146,23 +146,21 @@ function detect(name: string, text: string): Result {
 
   if (mt940.sniff(text)) return readMT940(text, undefined)
   if (coda.sniff(text)) return readCoda(text)
+  if (camt.sniff(text)) return readCamt(text)
 
-  // Every format that isn't the file's throws, so their errors say why nothing matched
-  let errors = [
-    'mt940: no :20: line followed by a :60F: or :60M: line',
-    'coda: no header record 0 on the first line',
-  ]
-  for (let [candidate, read] of [
-    ['camt', readCamt],
-    ['csv', (text: string) => readCsv(name, text, undefined)],
-  ] as const) {
-    try {
-      return read(text)
-    } catch (error) {
-      errors.push(`${candidate}: ${message(error)}`)
-    }
+  try {
+    return readCsv(name, text, undefined)
+  } catch (error) {
+    throw new Error(
+      [
+        'Not a format that can be read:',
+        'mt940: no :20: line followed by a :60F: or :60M: line',
+        'coda: no header record 0 on the first line',
+        'camt: no Document and BkToCstmrStmt element',
+        `csv: ${message(error)}`,
+      ].join('\n')
+    )
   }
-  throw new Error(`Not a format that can be read:\n${errors.join('\n')}`)
 }
 
 function readCoda(text: string): Result {
@@ -177,14 +175,13 @@ function readCoda(text: string): Result {
   }
 }
 
-// Until camt has `sniff`, a file is CAMT when the parser reads it
 function readCamt(text: string): Result {
   let parsed = camt.parse(text)
   let statements = camt.toStatements(parsed)
   return {
     format: 'camt',
     preset: null,
-    ...checked(statements, 'likely', ['the CAMT parser read it']),
+    ...checked(statements, 'likely', ['sniff found CAMT']),
     parsed,
     statements,
   }
