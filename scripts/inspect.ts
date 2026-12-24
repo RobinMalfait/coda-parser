@@ -12,7 +12,7 @@
 
 import { readFileSync } from 'fs'
 import path from 'path'
-import { parseArgs, styleText } from 'util'
+import { parseArgs, stripVTControlCharacters, styleText } from 'util'
 import { presets, type Preset } from '../packages/bank-statements/src/index.ts'
 import { matchesFilename } from '../packages/bank-statements/src/presets/filename.ts'
 import * as bunq from '../packages/bank-statements/src/presets/intl/bunq/mt940.ts'
@@ -66,7 +66,7 @@ type Result = {
   statements: Statement[] | string
 }
 
-type Node = { label: string; children?: Node[] }
+type Node = { label: string; value?: string; children?: Node[] }
 
 let dim = (text: string) => styleText('dim', text)
 let bold = (text: string) => styleText('bold', text)
@@ -332,12 +332,25 @@ function withoutSource({ source, transactions, ...statement }: Statement) {
   return { ...statement, transactions: transactions.map(strip) }
 }
 
+// The values of siblings start in one column, so they read as a table
 function print(nodes: Node[], prefix = '') {
+  let width = Math.max(
+    0,
+    ...nodes.filter((node) => node.value !== undefined).map((node) => visible(node.label))
+  )
   for (let [i, node] of nodes.entries()) {
     let last = i === nodes.length - 1
-    console.log(`${dim(prefix + (last ? '└─ ' : '├─ '))}${node.label}`)
+    let line =
+      node.value === undefined
+        ? node.label
+        : `${node.label}${' '.repeat(width - visible(node.label) + 2)}${node.value}`
+    console.log(`${dim(prefix + (last ? '└─ ' : '├─ '))}${line}`)
     print(node.children ?? [], prefix + (last ? '   ' : '│  '))
   }
+}
+
+function visible(text: string) {
+  return stripVTControlCharacters(text).length
 }
 
 function join(...parts: (string | false | null | undefined)[]) {
@@ -368,25 +381,29 @@ function resultNodes({
 }: Result): Node[] {
   let color = { verified: good, likely: warn, guess: bad }[confidence]
   return [
-    { label: join(dim('format'), bold(format)) },
+    { label: dim('format'), value: bold(format) },
     {
-      label: join(dim('preset'), preset ? `${preset.bank} ${dim(`(${preset.id})`)}` : dim('none')),
+      label: dim('preset'),
+      value: preset ? `${preset.bank} ${dim(`(${preset.id})`)}` : dim('none'),
     },
     {
-      label: join(dim('confidence'), color(confidence)),
+      label: dim('confidence'),
+      value: color(confidence),
       children: [
         ...reasons.map((reason) => ({ label: dim(reason) })),
         ...problems.map((problem) => ({ label: bad(problem) })),
       ],
     },
     {
-      label: join(dim('parsed'), dim(preset ? `by ${preset.id}` : `by the ${format} parser`)),
+      label: dim('parsed'),
+      value: dim(preset ? `by ${preset.id}` : `by the ${format} parser`),
       children: valueNodes(parsed),
     },
     typeof statements === 'string'
-      ? { label: join(dim('statements'), warn(statements)) }
+      ? { label: dim('statements'), value: warn(statements) }
       : {
-          label: join(dim('statements'), dim(`${statements.length}`)),
+          label: dim('statements'),
+          value: dim(`${statements.length}`),
           children: statements.map(statementNode),
         },
   ]
@@ -410,16 +427,16 @@ function fieldNode(key: string, value: unknown): Node | null {
   if (Array.isArray(value) && value.length === 0) return null
 
   if (typeof value === 'number' && isAmountField(key))
-    return { label: join(dim(key), decimal(value)) }
-  if (isAmount(value)) return { label: join(dim(key), decimal(value.value), value.currency) }
+    return { label: dim(key), value: decimal(value) }
+  if (isAmount(value)) return { label: dim(key), value: join(decimal(value.value), value.currency) }
   if (Array.isArray(value) && value.every((item) => typeof item !== 'object' || item === null)) {
-    return { label: join(dim(key), value.map((item) => JSON.stringify(item)).join(', ')) }
+    return { label: dim(key), value: value.map((item) => JSON.stringify(item)).join(', ') }
   }
   if (typeof value === 'object') {
     let children = valueNodes(value)
     return children.length === 0 ? null : { label: dim(key), children }
   }
-  return { label: join(dim(key), `${value}`.replaceAll('\n', ', ')) }
+  return { label: dim(key), value: `${value}`.replaceAll('\n', ', ') }
 }
 
 function isAmountField(key: string) {
@@ -462,8 +479,8 @@ function statementNode(statement: Statement): Node {
 }
 
 function balanceNode(name: string, balance: Balance | null): Node {
-  if (balance === null) return { label: join(name, dim('none')) }
-  return { label: join(name, amount(balance.amount), balance.currency, dim(balance.date)) }
+  if (balance === null) return { label: name, value: dim('none') }
+  return { label: name, value: join(amount(balance.amount), balance.currency, dim(balance.date)) }
 }
 
 function transactionNode(transaction: Transaction): Node {
@@ -510,9 +527,7 @@ function transactionNode(transaction: Transaction): Node {
       transaction.status === 'pending' && warn('pending')
     ),
     children: [
-      ...fields.flatMap(([name, value]) =>
-        value === null ? [] : [{ label: join(dim(name), value) }]
-      ),
+      ...fields.flatMap(([name, value]) => (value === null ? [] : [{ label: dim(name), value }])),
       ...transaction.details.map(transactionNode),
     ],
   }
