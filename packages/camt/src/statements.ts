@@ -45,8 +45,9 @@ export function toStatements(message: Message): Statement<CamtStatement, Source>
     return {
       account: toAccount(statement.account, statement.account.servicer?.bic ?? null),
       sequence: statement.legal_sequence,
-      // Required up to version 07, otherwise the message's
-      created_at: statement.created_at ?? message.group_header.created_at,
+      // Required up to version 07, otherwise the message's. Only its date, as other formats have
+      // it, without moving it to another time zone.
+      created_at: (statement.created_at ?? message.group_header.created_at).slice(0, 10),
       // The opening balance is OPBD, or the closing balance of the previous statement, PRCD
       opening_balance: toBalance(
         findBalance(statement.balances, 'OPBD') ?? findBalance(statement.balances, 'PRCD')
@@ -194,8 +195,9 @@ function build(input: {
   }
 }
 
+// Not `-value`, which is `-0` for an amount of zero
 function signed(value: number, creditDebit: CreditDebit) {
-  return creditDebit === 'DBIT' ? -value : value
+  return creditDebit === 'DBIT' ? 0 - value : value
 }
 
 function toDate(date: CamtDate | null) {
@@ -335,9 +337,12 @@ function toCommunication(details: TransactionDetails | null): Communication | nu
         ? { type: 'unknown', value: reference }
         : { type: 'structured', scheme: 'BE', reference: digits }
     }
-    if (issuer === 'ISO' || (issuer === null && reference.startsWith('RF'))) {
-      return isValidCreditorReference(reference)
-        ? { type: 'structured', scheme: 'RF', reference }
+    // ISO 11649 prints a reference in groups of 4, such as `RF18 5390 0754 7034`, and its
+    // electronic form has no spaces
+    let electronic = normalizeIban(reference)
+    if (issuer === 'ISO' || (issuer === null && electronic.startsWith('RF'))) {
+      return isValidCreditorReference(electronic)
+        ? { type: 'structured', scheme: 'RF', reference: electronic }
         : { type: 'unknown', value: reference }
     }
     if (issuer !== null) return { type: 'structured', scheme: issuer, reference }

@@ -65,8 +65,9 @@ statement.transactions[0].counterparty.name // 'HOTEL RESERVATION'
   becomes one of its `details`. The schema doesn't require a `TxDtls` to have an amount, so a batch
   with a part without one stays one transaction without `details`, and its parts stay in `source`.
 - The creditor reference with the issuer `BBA` is a Belgian structured communication (`BE`), with
-  `ISO` or starting with `RF` an ISO 11649 reference (`RF`). Its check digits have to pass, otherwise
-  it's `unknown`. Without a creditor reference the `Ustrd` lines are the communication.
+  `ISO` or starting with `RF` an ISO 11649 reference (`RF`), in its electronic form without spaces.
+  Its check digits have to pass, otherwise it's `unknown`. Without a creditor reference the `Ustrd`
+  lines are the communication.
 - An IBAN whose check digits don't pass keeps its number, with `iban` set to `null`.
 
 ## Resources

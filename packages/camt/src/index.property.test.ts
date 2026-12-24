@@ -699,7 +699,9 @@ type GeneratedTransaction = Generated<typeof transaction>
 type GeneratedEntry = Generated<typeof entry>
 type GeneratedStatement = Generated<typeof statement>
 
-let sign = (creditDebit: 'CRDT' | 'DBIT') => (creditDebit === 'DBIT' ? -1 : 1)
+// A debit of zero is 0, not -0
+let signed = (creditDebit: 'CRDT' | 'DBIT', value: number) =>
+  creditDebit === 'DBIT' ? 0 - value : value
 let day = (date: { value: { date?: string; date_time?: string } } | null) =>
   date === null ? null : (date.value.date ?? date.value.date_time!.slice(0, 10))
 
@@ -786,7 +788,7 @@ function expectedTransaction(version: Version, entry: GeneratedEntry) {
       return null
     }
     return Object.assign(expectedParts(entry, transaction, creditDebit!), {
-      amount: sign(creditDebit!) * amount.value,
+      amount: signed(creditDebit!, amount.value),
       currency: amount.currency,
       status: 'booked',
       booking_date: day(entry.input.booking_date),
@@ -801,7 +803,7 @@ function expectedTransaction(version: Version, entry: GeneratedEntry) {
   if (details.includes(null)) details = []
 
   return Object.assign(expectedParts(entry, single, entry.credit_debit), {
-    amount: sign(entry.credit_debit) * entry.amount.value.value,
+    amount: signed(entry.credit_debit, entry.amount.value.value),
     currency: entry.amount.value.currency,
     status: 'booked',
     booking_date: day(entry.input.booking_date),
@@ -819,7 +821,7 @@ function expectedStatement(version: Version, statement: GeneratedStatement) {
     if (!found) return null
     let [, amount, creditDebit, date] = found
     return {
-      amount: sign(creditDebit) * amount.value.value,
+      amount: signed(creditDebit, amount.value.value),
       currency: amount.value.currency,
       date: day(date),
     }
@@ -834,7 +836,8 @@ function expectedStatement(version: Version, statement: GeneratedStatement) {
   return {
     account: expectedAccount(statement.input.account, statement.input.currency),
     sequence: statement.input.legal_sequence,
-    created_at: statement.input.created_at,
+    // The date of CreDtTm, its first 10 characters
+    created_at: statement.input.created_at.slice(0, 10),
     opening_balance: balance('OPBD') ?? balance('PRCD'),
     closing_balance: balance('CLBD'),
     transactions,
