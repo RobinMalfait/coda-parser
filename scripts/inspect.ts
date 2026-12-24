@@ -350,7 +350,8 @@ function statementsOrError(map: () => Statement[]) {
 }
 
 // `verified` when every statement has both balances and its transactions add up to them. The
-// parsers throw on a file that doesn't add up where its format says it must, which CAMT doesn't.
+// parsers already throw on a file that doesn't add up, except where they can't check it, such as a
+// CAMT statement of several pages or in several currencies.
 function checked(
   statements: Statement[],
   otherwise: Result['confidence'],
