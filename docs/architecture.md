@@ -97,7 +97,7 @@ A pnpm workspace. The root holds what every package shares: Prettier, TypeScript
 
 `pnpm inspect` in the root detects the format and the preset of real files, and shows the parser's
 own result next to the shared statements. Until `read` exists, the script detects the format itself:
-with each parser's `sniff`, by trying the parsers that don't have one yet, and with the CSV presets
+with each parser's `sniff`, by trying the CAMT parser, which doesn't have one yet, and with the CSV presets
 and `guess`. A parser's own `pnpm inspect` runs the same script with its format.
 
 A package's `tsconfig.build.json` only has the `ESNext` lib and no `types`, so the published code
