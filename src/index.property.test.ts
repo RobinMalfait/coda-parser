@@ -120,6 +120,8 @@ let statement = fc
     movements: fc.array(movement, { maxLength: 4 }),
     messages: fc.array(text(80 * 3), { maxLength: 3 }),
   })
+  // Only an empty file doesn't have a new balance
+  .filter((input) => input.new !== null || input.movements.length + input.messages.length === 0)
   .map((input) => {
     let lines = [
       record({
@@ -460,6 +462,15 @@ it('should parse every type of structured communication, even when its zones are
             }),
             record({ ...id, 1: '3', 2: '2', 11: unused.repeat(105), 126: '1', 128: '0' }),
             record({ ...id, 1: '3', 2: '3', 11: unused.repeat(90), 126: '0', 128: '0' }),
+            record({
+              1: '8',
+              2: '000',
+              5: lines[1].slice(5, 42),
+              42: '0',
+              43: '0'.repeat(15),
+              58: '000000',
+              128: '0',
+            }),
             lines[lines.length - 1],
           ].join('\n')
         )
@@ -646,8 +657,18 @@ it.each(Object.entries(layouts))(
           }),
           ...records,
           record({
+            1: '8',
+            2: '000',
+            5: 'BE54805480215856',
+            39: 'EUR',
+            42: '0',
+            43: '0'.repeat(15),
+            58: '010125',
+            128: '0',
+          }),
+          record({
             1: '9',
-            17: `${records.length + 1}`.padStart(6, '0'),
+            17: `${records.length + 2}`.padStart(6, '0'),
             23: '0'.repeat(30),
             128: '2',
           }),

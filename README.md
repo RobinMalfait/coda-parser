@@ -24,6 +24,14 @@ for (let statement of parse(contents)) {
 }
 ```
 
+### Errors
+
+`parse` throws when a file doesn't follow the specification, instead of returning incomplete or incorrect data. The error contains the line number:
+
+```
+Expected a number, got "00000000000X000" on line 3
+```
+
 ### Browser
 
 There are no dependencies on Node, so this works in the browser as well:

@@ -418,6 +418,123 @@ it('should throw a helpful error when the file is corrupt', () => {
   )
 })
 
+it('should throw when a value is invalid', () => {
+  let lines = statement(
+    `2100010000${' '.repeat(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 0`
+  ).split('\n')
+  let error = (line: number, position: number, value: string) =>
+    expect(() =>
+      parse(
+        lines
+          .map((contents, i) =>
+            i === line - 1
+              ? contents.slice(0, position - 1) +
+                value +
+                contents.slice(position - 1 + value.length)
+              : contents
+          )
+          .join('\n')
+      )
+    )
+
+  // Amounts
+  error(2, 44, '00000000000X000').toThrow('Expected a number, got "00000000000X000" on line 2')
+  error(3, 33, '           1000').toThrow('Expected a number, got "           1000" on line 3')
+  error(3, 33, ' '.repeat(15)).toThrow('Expected a number')
+  error(5, 23, '-00000000000100').toThrow('Expected a number, got "-00000000000100" on line 5')
+
+  // Dates
+  error(1, 6, '000000').toThrow('Expected a date, got "000000" on line 1')
+  error(3, 48, '310225').toThrow('Expected a date, got "310225" on line 3')
+  error(3, 48, '011325').toThrow('Expected a date, got "011325" on line 3')
+  error(3, 48, '1 0125').toThrow('Expected a date, got "1 0125" on line 3')
+  error(3, 48, ' '.repeat(6)).toThrow('Expected a date')
+
+  // Sequence numbers
+  error(3, 3, '000X').toThrow('Expected a number, got "000X" on line 3')
+})
+
+it('should throw when a value in a structured communication is invalid', () => {
+  let error = (communication: string) => expect(() => parseStructuredMovement(communication))
+
+  // Original amount, and the date and time of a card payment
+  error(`105${'X'.repeat(15)}`).toThrow('Expected a number, got "XXXXXXXXXXXXXXX" on line')
+  error(`114${'0'.repeat(16)}2412252460`).toThrow('Expected a date, got "2412252460" on line')
+})
+
+it('should throw when records are missing, duplicated or in the wrong order', () => {
+  let movement = (sequence: string) =>
+    `21${sequence}${' '.repeat(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 0`
+  let information = `3100010001${' '.repeat(21)}001120000${' '.repeat(85)}0 0`
+  let message = (sequence: string) => `4 ${sequence}${' '.repeat(22)}${'MESSAGE'.padEnd(95)}0`
+  let [header, oldBalance, newBalance, trailer] = statement().split('\n')
+  let first = movement('00010000')
+  let error = (...lines: string[]) => expect(() => parse(lines.join('\n')))
+
+  error(header, oldBalance, oldBalance, newBalance, trailer).toThrow(
+    'Duplicate or misplaced record on line 3'
+  )
+  error(header, oldBalance, newBalance, newBalance, trailer).toThrow(
+    'Duplicate or misplaced record on line 4'
+  )
+  error(header, first, oldBalance, newBalance, trailer).toThrow(
+    'Duplicate or misplaced record on line 3'
+  )
+  error(header, oldBalance, newBalance, first, trailer).toThrow(
+    'Duplicate or misplaced record on line 4'
+  )
+  error(header, oldBalance, message('00010000'), newBalance, trailer).toThrow(
+    'Duplicate or misplaced record on line 4'
+  )
+  error(header, oldBalance, first, first, newBalance, trailer).toThrow(
+    'Duplicate or misplaced movement on line 4'
+  )
+  error(header, oldBalance, movement('00020000'), first, newBalance, trailer).toThrow(
+    'Duplicate or misplaced movement on line 4'
+  )
+  error(header, oldBalance, first, information, information, newBalance, trailer).toThrow(
+    'Duplicate information record on line 5'
+  )
+  error(header, oldBalance, newBalance, message('00010000'), message('00010000'), trailer).toThrow(
+    'Duplicate or misplaced free communication on line 5'
+  )
+
+  // Only an empty file doesn't have a new balance
+  error(header, oldBalance, first, trailer).toThrow('Missing new balance in statement on line 1')
+  error(header, oldBalance, message('00010000'), trailer).toThrow('Missing new balance')
+})
+
+it('should allow sequence and detail numbers to start again after 9999', () => {
+  let movement = (sequence: string) =>
+    `21${sequence}${' '.repeat(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 0`
+  let information = `3199999999${' '.repeat(21)}001120000${' '.repeat(85)}0 0`
+
+  let [{ movements }] = parse(
+    statement(
+      movement('99990000'),
+      movement('99999998'),
+      information,
+      movement('99990000'),
+      movement('99990001'),
+      movement('00000000'),
+      movement('00010000')
+    )
+  )
+
+  expect(movements).toMatchObject([
+    {
+      sequence: '9999',
+      details: [
+        { detail_sequence: '9998' },
+        { detail_sequence: '0000' },
+        { detail_sequence: '0001' },
+      ],
+    },
+    { sequence: '0000' },
+    { sequence: '0001' },
+  ])
+})
+
 it('should parse the new balance', () => {
   expect(
     parse(

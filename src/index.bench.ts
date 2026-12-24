@@ -17,16 +17,17 @@ let structured = [
   .map((code, i) => {
     let id = `${i + 1}`.padStart(4, '0') + '0000'
     return [
-      `21${id}${'REF'.padEnd(21)}0000000001767820251214001500001${code}${'0'.repeat(50)}25121400001 0`,
+      `21${id}${'REF'.padEnd(21)}0000000000000000251214001500001${code}${'0'.repeat(50)}25121400001 0`,
       `22${id}${'0'.repeat(53)}${' '.repeat(62)}1 0`,
       `23${id}${' '.repeat(72)}${'0'.repeat(43)}0 0`,
     ].join('\n')
   })
   .join('\n')
 let [header, oldBalance] = samples.split('\n')
-let trailer = `9${' '.repeat(15)}${'0'.repeat(36)}${' '.repeat(75)}2`
+let newBalance = `8${oldBalance.slice(2, 64)}`.padEnd(128)
+let trailer = `9${' '.repeat(15)}000056${'0'.repeat(30)}${' '.repeat(75)}2`
 let communications = Array.from({ length: 100 }, () =>
-  [header, oldBalance, structured, trailer].join('\n')
+  [header, oldBalance, structured, newBalance, trailer].join('\n')
 ).join('\n')
 
 for (let [name, contents] of Object.entries({ samples: large, structured: communications })) {
