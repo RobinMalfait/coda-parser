@@ -17,6 +17,7 @@
     "test": "vitest run",
     "tdd": "vitest watch",
     "bench": "node src/index.bench.ts",
+    "inspect": "node scripts/inspect.ts",
     "format": "prettier . --write",
     "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --format esm --minify && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"
