@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Only JavaScript itself, no Node or DOM APIs, such that the helpers work everywhere
+    "lib": ["ESNext"],
+    "types": [],
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "emitDeclarationOnly": true
+  },
+  "include": ["src/index.ts", "src/be.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}
