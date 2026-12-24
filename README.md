@@ -24,6 +24,15 @@ for (let statement of parse(contents)) {
 }
 ```
 
+### Dates
+
+Dates are strings, because CODA doesn't specify a timezone. They are `null` when the date is unknown:
+
+```ts
+movement.value_date // '2025-12-24'
+communication.date // '2025-12-24T10:30', e.g. for card payments
+```
+
 ### Errors
 
 `parse` throws when a file doesn't follow the specification, instead of returning incomplete or incorrect data. The error contains the line number:

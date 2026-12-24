@@ -28,7 +28,7 @@ let date = fc
   .date({ min: new Date('2000-01-01'), max: new Date('2099-12-31'), noInvalidDate: true })
   .map((value) => {
     let [year, month, day] = value.toISOString().slice(0, 10).split('-')
-    return { zone: `${day}${month}${year.slice(2)}`, value: new Date(`${year}-${month}-${day}`) }
+    return { zone: `${day}${month}${year.slice(2)}`, value: `${year}-${month}-${day}` }
   })
 
 // Amounts are 12 positions + 3 decimals
@@ -412,7 +412,7 @@ it('should parse multiple statements the same way as parsing each statement sepa
 
 // Every value in the result, including nested ones
 function values(input: unknown): unknown[] {
-  if (typeof input !== 'object' || input === null || input instanceof Date) return [input]
+  if (typeof input !== 'object' || input === null) return [input]
   return Object.values(input).flatMap(values)
 }
 
@@ -478,7 +478,6 @@ it('should parse every type of structured communication, even when its zones are
         for (let value of values(movements)) {
           expect(value).not.toBe(undefined)
           expect(value).not.toBe(NaN)
-          if (value instanceof Date) expect(value.getTime()).not.toBe(NaN)
         }
       }
     ),
@@ -516,7 +515,7 @@ let zones = {
   // Date (DDMMYY, DDMMYYYY or DDMMYYHHMM)
   D: (length: number) =>
     fc.tuple(date, time).map(([{ zone, value }, time]) => {
-      if (length === 8) return zone.slice(0, 4) + value.getUTCFullYear()
+      if (length === 8) return zone.slice(0, 4) + value.slice(0, 4)
       return length === 10 ? zone + time : zone
     }),
   // Signed amount (12 + 3), followed by the sign

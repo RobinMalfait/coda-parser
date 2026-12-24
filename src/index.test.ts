@@ -52,7 +52,7 @@ it('should parse the header', () => {
       },
       "application_code": "05",
       "bank_identification_number": "201",
-      "date": 2015-01-18T00:00:00.000Z,
+      "date": "2015-01-18",
       "duplicate": false,
       "external_application_code": "00001",
       "file_reference": "0938409934",
@@ -85,7 +85,7 @@ it('should parse the old balance (#1)', () => {
       },
       "balance": 4004100,
       "coda_sequence_number": "255",
-      "date": 2014-12-24T00:00:00.000Z,
+      "date": "2014-12-24",
       "sequence_number": "155",
     }
   `)
@@ -110,7 +110,7 @@ it('should parse the old balance (#2)', () => {
       },
       "balance": 4004100,
       "coda_sequence_number": "255",
-      "date": 2014-12-24T00:00:00.000Z,
+      "date": "2014-12-24",
       "sequence_number": "155",
     }
   `)
@@ -447,6 +447,9 @@ it('should throw when a value is invalid', () => {
   error(1, 6, '000000').toThrow('Expected a date, got "000000" on line 1')
   error(3, 48, '310225').toThrow('Expected a date, got "310225" on line 3')
   error(3, 48, '011325').toThrow('Expected a date, got "011325" on line 3')
+  error(3, 48, '000125').toThrow('Expected a date, got "000125" on line 3')
+  error(3, 48, '290225').toThrow('Expected a date, got "290225" on line 3')
+  error(3, 48, '290224').not.toThrow() // Leap year
   error(3, 48, '1 0125').toThrow('Expected a date, got "1 0125" on line 3')
   error(3, 48, ' '.repeat(6)).toThrow('Expected a date')
 
@@ -545,7 +548,7 @@ it('should parse the new balance', () => {
   ).toMatchInlineSnapshot(`
     {
       "balance": -500012100,
-      "date": 2015-05-12T00:00:00.000Z,
+      "date": "2015-05-12",
       "sequence_number": "225",
     }
   `)
@@ -578,7 +581,7 @@ it('should parse movement 2.1', () => {
         "customer_reference": "",
         "detail_sequence": "0000",
         "details": [],
-        "entry_date": 2014-12-25T00:00:00.000Z,
+        "entry_date": "2014-12-25",
         "globalisation_code": "0",
         "information": [],
         "purpose": "",
@@ -596,7 +599,7 @@ it('should parse movement 2.1', () => {
           "transaction_description": "<Unknown>",
           "type": "0",
         },
-        "value_date": 2014-12-25T00:00:00.000Z,
+        "value_date": "2014-12-25",
       },
     ]
   `)
@@ -653,7 +656,7 @@ it('should parse movement 2.2', () => {
         "customer_reference": "54875",
         "detail_sequence": "0000",
         "details": [],
-        "entry_date": 2014-12-25T00:00:00.000Z,
+        "entry_date": "2014-12-25",
         "globalisation_code": "0",
         "information": [],
         "purpose": "",
@@ -671,7 +674,7 @@ it('should parse movement 2.2', () => {
           "transaction_description": "<Unknown>",
           "type": "0",
         },
-        "value_date": 2014-12-25T00:00:00.000Z,
+        "value_date": "2014-12-25",
       },
     ]
   `)
@@ -706,7 +709,7 @@ it('should parse movement 2.3', () => {
         "customer_reference": "",
         "detail_sequence": "0000",
         "details": [],
-        "entry_date": 2014-12-25T00:00:00.000Z,
+        "entry_date": "2014-12-25",
         "globalisation_code": "0",
         "information": [],
         "purpose": "",
@@ -724,7 +727,7 @@ it('should parse movement 2.3', () => {
           "transaction_description": "<Unknown>",
           "type": "0",
         },
-        "value_date": 2014-12-25T00:00:00.000Z,
+        "value_date": "2014-12-25",
       },
     ]
   `)
@@ -867,7 +870,7 @@ it('should parse an ATM/POS debit (113)', () => {
   expect(communication).toMatchObject({
     card_scheme: 9,
     card_scheme_description: 'Other',
-    date: new Date('2025-12-24T10:30:00Z'),
+    date: '2025-12-24T10:30',
     original_amount: 50000,
     volume: 31.25,
     product_code_description: 'Diesel',
@@ -937,8 +940,8 @@ it('should parse a terminal cash deposit (115)', () => {
   )
 
   expect(communication).toMatchObject({
-    payment_day: new Date('2025-12-24T10:30:00Z'),
-    validation_date: new Date('2025-12-26'),
+    payment_day: '2025-12-24T10:30',
+    validation_date: '2025-12-26',
     sequence_number_validation: 789,
     original_amount_customer: 50000,
     conformity_code: 'C',
@@ -982,7 +985,7 @@ it('should parse the maturity date of a guarantee without fixed term (123) as `n
   )
 
   expect(communication).toMatchObject({
-    starting_date: new Date('2025-12-24'),
+    starting_date: '2025-12-24',
     maturity_date: null,
     guarantee_number: 'GUARANTEE',
   })
@@ -1035,7 +1038,7 @@ it('should parse the currency of issue of a securities transaction (010)', () =>
   expect(communication).toMatchObject({
     currency: 'EUR',
     quotation_currency: 'USD',
-    purchase_sale_date: new Date('2025-12-24'),
+    purchase_sale_date: '2025-12-24',
     nominal_value: 605000,
   })
 })
@@ -1171,4 +1174,14 @@ it('should not stringify values that do not fit in the file', () => {
   expect(stringifyWith({ amount: 10 ** 15 })).toThrow('at most 15 digits')
   expect(stringifyWith({ customer_reference: 'x'.repeat(36) })).toThrow('at most 35 characters')
   expect(stringifyWith({ customer_reference: 'a\nb' })).toThrow('single line')
+  expect(stringifyWith({ value_date: '2025-02-31' })).toThrow('Expected a date')
+  expect(stringifyWith({ value_date: '14/12/2025' })).toThrow('Expected a date')
+  expect(stringifyWith({ value_date: '1925-12-14' })).toThrow('Expected a date')
+})
+
+it('should be possible to store statements as JSON', async () => {
+  let contents = await readFile(new URL('./samples/sample1.cod', import.meta.url), 'utf8')
+  let statements = parse(contents)
+
+  expect(stringify(JSON.parse(JSON.stringify(statements)))).toBe(stringify(statements))
 })
