@@ -81,6 +81,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix multiple fields that were read from the wrong position or with the wrong number of decimals, e.g. the old balance and the `sequence_number` of movements
 - Fix counterparty accounts and unknown dates
 
-[unreleased]: https://github.com/RobinMalfait/coda-parser/compare/v1.0.1...HEAD
-[1.0.1]: https://github.com/RobinMalfait/coda-parser/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/RobinMalfait/coda-parser/releases/tag/v1.0.0
+[unreleased]: https://github.com/RobinMalfait/bank-statements/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/RobinMalfait/bank-statements/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/RobinMalfait/bank-statements/releases/tag/v1.0.0
