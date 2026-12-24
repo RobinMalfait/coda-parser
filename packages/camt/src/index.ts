@@ -43,6 +43,59 @@ export type { Element } from './xml.ts'
 // Document/BkToCstmrStmt/Stmt[1]/Ntry[14]/Amt`
 type Node = { element: Element; path: string }
 
+// Whether a text looks like a camt.053 message: its first two elements are `Document` and
+// `BkToCstmrStmt`, with or without a prefix or a namespace, within the first 4 KB. Before them it
+// allows only white space, the XML declaration, processing instructions and comments, so a document
+// type declaration, which `parse` refuses, doesn't look like one either.
+export function sniff(text: string) {
+  let head = text.slice(0, SNIFF_LENGTH)
+  let names: string[] = []
+  let i = head.charCodeAt(0) === BYTE_ORDER_MARK ? 1 : 0
+
+  while (names.length < 2) {
+    while (isWhiteSpace(head.charCodeAt(i))) i += 1
+    if (head.charCodeAt(i) !== LESS_THAN) return false
+
+    // [15] Comment and [16] PI, which includes the XML declaration
+    let close = head.startsWith('<!--', i)
+      ? '-->'
+      : head.charCodeAt(i + 1) === QUESTION_MARK
+        ? '?>'
+        : null
+    if (close !== null) {
+      let end = head.indexOf(close, i + 2)
+      if (end === -1) return false
+      i = end + close.length
+      continue
+    }
+
+    // [40] STag, up to the end of its name. Its attributes can't contain a `<`, so the next `<` after
+    // it starts the next tag.
+    let start = i + 1
+    let end = start
+    while (end < head.length && !isNameEnd(head.charCodeAt(end))) end += 1
+    if (end === head.length || end === start) return false
+
+    let name = head.slice(start, end)
+    names.push(name.slice(name.indexOf(':') + 1))
+    i = head.indexOf('>', end)
+    if (i === -1) return false
+    i += 1
+  }
+
+  return names[0] === 'Document' && names[1] === 'BkToCstmrStmt'
+}
+
+const SNIFF_LENGTH = 4096
+
+function isWhiteSpace(code: number) {
+  return code === SPACE || code === TAB || code === LINE_BREAK || code === CARRIAGE_RETURN
+}
+
+function isNameEnd(code: number) {
+  return isWhiteSpace(code) || code === GREATER_THAN || code === SLASH
+}
+
 export function parse(xml: string) {
   try {
     return readMessage(parseXml(xml))
@@ -1127,15 +1180,24 @@ function dateTime(node: Node) {
 
 // Scanning values
 
+const TAB = 0x09
+const LINE_BREAK = 0x0a
+const CARRIAGE_RETURN = 0x0d
+const SPACE = 0x20
 const PLUS = 0x2b
 const DASH = 0x2d
 const DOT = 0x2e
+const SLASH = 0x2f
 const ZERO = 0x30
 const NINE = 0x39
 const COLON = 0x3a
+const LESS_THAN = 0x3c
+const GREATER_THAN = 0x3e
+const QUESTION_MARK = 0x3f
 const UPPER_A = 0x41
 const UPPER_T = 0x54
 const UPPER_Z = 0x5a
+const BYTE_ORDER_MARK = 0xfeff
 
 function isDigit(code: number) {
   return code >= ZERO && code <= NINE
