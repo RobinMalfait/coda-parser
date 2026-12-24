@@ -1218,7 +1218,9 @@ it('sniffs the start tags of a message, whatever their attributes', async () => 
     .map((values) => values.map((value, i) => ` a${i}="${value}"`).join(''))
   let comment = fc
     .array(fc.constantFrom('a', '>', '-', ' ', '<'), { maxLength: 8 })
-    .map((chars) => chars.join('').replaceAll('--', '-').replace(/-$/, ''))
+    .map((chars) => chars.join(''))
+    // `[15] Comment` allows no `--` inside it, and no `-` before its `-->`
+    .filter((comment) => !comment.includes('--') && !comment.endsWith('-'))
 
   await fc.assert(
     fc.property(attributes, attributes, comment, fc.boolean(), (first, second, comment, empty) => {
