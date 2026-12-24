@@ -7,6 +7,7 @@ Parsers for bank statement exports, published as separate npm packages.
 | [`@robinmalfait/coda-parser`](./packages/coda)                | Belgian CODA (`.cod`) statements                                            |
 | [`@robinmalfait/bank-statement-core`](./packages/core)        | The shared types and helpers for amounts, dates, IBANs and references       |
 | [`@robinmalfait/camt-parser`](./packages/camt)                | ISO 20022 CAMT statements (not usable yet)                                  |
+| [`@robinmalfait/csv-parser`](./packages/csv)                  | The CSV exports of banks (not published yet)                                |
 | [`@robinmalfait/mt940-parser`](./packages/mt940)              | SWIFT MT940 statements (not published yet)                                  |
 | [`@robinmalfait/bank-statements`](./packages/bank-statements) | Reads any supported export and detects its format and bank (not usable yet) |
 

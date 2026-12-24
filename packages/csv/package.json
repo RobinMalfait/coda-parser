@@ -1,0 +1,48 @@
+{
+  "name": "@robinmalfait/csv-parser",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Parse the CSV exports of bank statements",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "tdd": "vitest watch",
+    "bench": "node src/index.bench.ts",
+    "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --minify --packages external && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "csv",
+    "bank",
+    "statement",
+    "parser"
+  ],
+  "author": "Robin Malfait",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobinMalfait/bank-statements.git",
+    "directory": "packages/csv"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1",
+    "mitata": "^1.0.34"
+  },
+  "dependencies": {
+    "@robinmalfait/bank-statement-core": "workspace:^"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  }
+}
