@@ -1,0 +1,261 @@
+import * as fc from 'fast-check'
+import { expect, it } from 'vitest'
+import { decode, parse, type DateFormat, type Options } from '.'
+
+// Writes a file the way RFC 4180 describes it, independent of the reader: a field that holds the
+// delimiter, a quote or a line break is quoted, and a quote inside it doubled. Other fields are
+// quoted at random, as some tools quote every field.
+function write(rows: string[][], delimiter: string, quoteAll: boolean[], newline: string) {
+  let lines = rows.map((row, y) =>
+    row
+      .map((cell, x) => {
+        let quote =
+          quoteAll[(y + x) % quoteAll.length] ||
+          (row.length === 1 && cell === '') ||
+          cell.includes(delimiter) ||
+          /["\r\n]/.test(cell)
+        return quote ? `"${cell.replaceAll('"', '""')}"` : cell
+      })
+      .join(delimiter)
+  )
+  return lines.join(newline) + newline
+}
+
+// The 1-based line each row starts on, counted from what was written
+function startLines(text: string, newline: string, rows: number) {
+  let lines = [1]
+  let line = 1
+  let quoted = false
+  for (let char of text) {
+    if (char === '"') quoted = !quoted
+    if (char === '\n') {
+      line++
+      if (!quoted) lines.push(line)
+    }
+  }
+  return lines.slice(0, rows)
+}
+
+let delimiter = fc.constantFrom<Options['delimiter']>(';', ',', '\t', '|')
+let newline = fc.constantFrom('\n', '\r\n')
+
+let date = fc
+  .date({ min: new Date('1000-01-01'), max: new Date('9999-12-31'), noInvalidDate: true })
+  .map((value) => ({
+    year: value.getUTCFullYear(),
+    month: value.getUTCMonth() + 1,
+    day: value.getUTCDate(),
+    iso: value.toISOString().slice(0, 10),
+  }))
+
+let dateFormat = fc.record<DateFormat>({
+  order: fc.constantFrom('DMY', 'MDY', 'YMD'),
+  separator: fc.constantFrom('/', '.', '-'),
+})
+
+function formatDate(
+  { year, month, day }: { year: number; month: number; day: number },
+  { order, separator }: DateFormat,
+  pad: boolean
+) {
+  let fields = {
+    D: pad ? `${day}`.padStart(2, '0') : `${day}`,
+    M: pad ? `${month}`.padStart(2, '0') : `${month}`,
+    Y: `${year}`,
+  }
+  return [...order].map((field) => fields[field as 'D' | 'M' | 'Y']).join(separator)
+}
+
+// Thousandths, written with a decimal mark and an optional thousands separator
+let amount = fc.integer({ min: -(10 ** 12), max: 10 ** 12 })
+
+function formatAmount(thousandths: number, decimal: ',' | '.', group: string, plus: boolean) {
+  let sign = thousandths < 0 ? '-' : plus ? '+' : ''
+  let digits = `${Math.abs(thousandths)}`.padStart(4, '0')
+  let whole = digits.slice(0, -3)
+  let fraction = digits.slice(-3).replace(/0$/, '')
+  let grouped = ''
+  for (let i = whole.length; i > 0; i -= 3) {
+    grouped = whole.slice(Math.max(0, i - 3), i) + (grouped === '' ? '' : group + grouped)
+  }
+  return `${sign}${grouped}${fraction === '' ? '' : decimal + fraction}`
+}
+
+it('reads back every field that was written, on the line it starts on', () => {
+  fc.assert(
+    fc.property(
+      delimiter,
+      newline,
+      fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }),
+      fc.array(fc.array(fc.string({ unit: 'grapheme', maxLength: 8 }), { maxLength: 4 }), {
+        maxLength: 10,
+      }),
+      fc.boolean(),
+      (delimiter, newline, quoteAll, extra, bom) => {
+        let width = Math.max(0, ...extra.map((row) => row.length))
+        let header = ['Datum', 'Bedrag', ...Array.from({ length: width }, (_, i) => `Column ${i}`)]
+        let rows = extra.map((row) => [
+          '01/02/2026',
+          '1',
+          ...Array.from({ length: width }, (_, i) => row[i] ?? ''),
+        ])
+        let text = write([header, ...rows], delimiter, quoteAll, newline)
+
+        let table = parse((bom ? '﻿' : '') + text, {
+          delimiter,
+          decimal: ',',
+          date: { order: 'DMY', separator: '/' },
+          columns: { booking_date: 'Datum', amount: 'Bedrag' },
+        })
+
+        expect(table.header).toEqual(header)
+        expect(table.transactions.map((row) => row.cells)).toEqual(rows)
+        expect(table.transactions.map((row) => row.line)).toEqual(
+          startLines(text, newline, rows.length + 1).slice(1)
+        )
+      }
+    )
+  )
+})
+
+it('reads every amount and date as it was written', () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom<',' | '.'>(',', '.'),
+      fc.constantFrom('', 'other', ' ', ' ', ' '),
+      dateFormat,
+      fc.array(
+        fc.record({ booking: date, value: date, amount, balance: amount, plus: fc.boolean() }),
+        { minLength: 1, maxLength: 10 }
+      ),
+      fc.boolean(),
+      (decimal, group, format, transactions, pad) => {
+        let thousands = group === 'other' ? (decimal === ',' ? '.' : ',') : group
+        let rows = transactions.map((transaction) => [
+          formatDate(transaction.booking, format, pad),
+          formatDate(transaction.value, format, !pad),
+          formatAmount(transaction.amount, decimal, thousands, transaction.plus),
+          formatAmount(transaction.balance, decimal, thousands, false),
+        ])
+        let text = write([['Date', 'Value', 'Amount', 'Balance'], ...rows], ';', [false], '\n')
+
+        let table = parse(text, {
+          delimiter: ';',
+          decimal,
+          date: format,
+          columns: {
+            booking_date: 'Date',
+            value_date: 'Value',
+            amount: 'Amount',
+            balance: 'Balance',
+          },
+        })
+
+        expect(
+          table.transactions.map(({ booking_date, value_date, amount, balance }) => ({
+            booking_date,
+            value_date,
+            amount,
+            balance,
+          }))
+        ).toEqual(
+          transactions.map(({ booking, value, amount, balance }) => ({
+            booking_date: booking.iso,
+            value_date: value.iso,
+            amount,
+            balance,
+          }))
+        )
+      }
+    )
+  )
+})
+
+it('reads valid UTF-8 as UTF-8, and anything else as Windows-1252', () => {
+  let utf8 = new TextDecoder('utf-8', { fatal: true })
+  let windows1252 = new TextDecoder('windows-1252')
+
+  fc.assert(
+    fc.property(
+      fc.oneof(
+        fc.uint8Array({ maxLength: 50 }),
+        fc.string({ unit: 'grapheme' }).map((text) => new TextEncoder().encode(text))
+      ),
+      (bytes) => {
+        let expected: string
+        try {
+          expected = utf8.decode(bytes)
+        } catch {
+          expected = windows1252.decode(bytes)
+        }
+        if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+          return
+        }
+        if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe)) {
+          expect(() => decode(bytes)).toThrow('UTF-16')
+          return
+        }
+        expect(decode(bytes)).toBe(expected)
+      }
+    )
+  )
+})
+
+let options: Options = {
+  delimiter: ';',
+  decimal: ',',
+  date: { order: 'DMY', separator: '/' },
+  columns: { booking_date: 'Datum', amount: { credit: 'In', debit: 'Out' }, balance: 'Saldo' },
+}
+
+// Fails loudly: our own error, with where it went wrong, and never a TypeError
+function expectOwnError(read: () => unknown) {
+  try {
+    read()
+  } catch (error) {
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).constructor).toBe(Error)
+    expect((error as Error).message).toMatch(/^Expected /)
+  }
+}
+
+it('either parses random input or throws an error that says what it expected', () => {
+  let cell = fc.oneof(
+    fc.string({ unit: 'grapheme', maxLength: 6 }),
+    fc.constantFrom(
+      '',
+      '"',
+      ';',
+      '\n',
+      '\r',
+      '01/02/2026',
+      '31/02/2026',
+      '-1,50',
+      '1.234,5',
+      'Datum',
+      'In',
+      'Out',
+      'Saldo'
+    )
+  )
+  fc.assert(
+    fc.property(fc.array(cell, { maxLength: 40 }), (cells) => {
+      let text = cells.join('')
+      expectOwnError(() => parse(text, options))
+    })
+  )
+})
+
+it('either parses a valid file with one character changed or throws an error that says what it expected', () => {
+  let valid = 'Datum;In;Out;Saldo\n01/02/2026;1,50;;10,00\n02/02/2026;;"-2,00";8,00\n'
+  fc.assert(
+    fc.property(
+      fc.nat({ max: valid.length - 1 }),
+      fc.string({ unit: 'grapheme', minLength: 0, maxLength: 1 }),
+      (at, replacement) => {
+        let text = valid.slice(0, at) + replacement + valid.slice(at + 1)
+        expectOwnError(() => parse(text, options))
+      }
+    )
+  )
+})

@@ -3,6 +3,7 @@
 ```
 packages/coda             @robinmalfait/coda-parser: Belgian CODA statements, read and written
 packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements (empty for now)
+packages/csv              @robinmalfait/csv-parser: the CSV exports of banks
 packages/mt940            @robinmalfait/mt940-parser: SWIFT MT940 statements
 packages/bank-statements  @robinmalfait/bank-statements: everything in one package. Reads any
                           export, holds the presets and re-exports every parser (empty for now)
