@@ -2,8 +2,8 @@
 // - NL: https://febelfin.be/media/pages/publicaties/2021/gecodeerde-berichtgeving-coda/70fab4d01f-1694763197/standard-coda-2.6-nl-1.pdf
 // - EN: https://febelfin.be/media/pages/publicaties/2021/gecodeerde-berichtgeving-coda/ba165bdbb2-1694763197/standard-coda-2.6-en.pdf
 
-import { match, __ } from './utils/match'
-import { StringStream } from './utils/string-stream'
+import { match, __ } from './utils/match.ts'
+import { StringStream } from './utils/string-stream.ts'
 
 export function parse(coda: string) {
   let result = {
