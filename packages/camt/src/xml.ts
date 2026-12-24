@@ -199,9 +199,12 @@ export function parse(input: string): Element {
   }
 
   // [7] QName ::= PrefixedName | UnprefixedName
+  // [8] PrefixedName ::= Prefix ':' LocalPart
+  // [4] NCName ::= Name - (Char* ':' Char*)
   //
   // Returns the prefix and the local name. Namespaces don't allow a name with more than one colon,
-  // or one that starts or ends with a colon.
+  // or one that starts or ends with a colon. The local name is a name of its own, so it starts with
+  // a name start character too, which `1` in `p:1` isn't.
   function qualifiedName(name: string, offset: number): [prefix: string | null, local: string] {
     let colon = name.indexOf(':')
     if (colon === -1) return [null, name]
@@ -211,7 +214,11 @@ export function parse(input: string): Element {
         offset
       )
     }
-    return [name.slice(0, colon), name.slice(colon + 1)]
+    let local = name.slice(colon + 1)
+    if (!isNameStartChar(local.codePointAt(0)!)) {
+      fail(`Expected a local name that starts with a letter or "_", got "${name}"`, offset)
+    }
+    return [name.slice(0, colon), local]
   }
 
   // [67] Reference ::= EntityRef | CharRef

@@ -792,6 +792,7 @@ describe('sniff', () => {
       'a comment and a processing instruction',
       VERSION_08.replace('?>', '?>\n<!-- <Other> -->\n<?app x?>'),
     ],
+    ['a > in an attribute', VERSION_08.replace('<Document', `<Document a="1 > 0" b='>'`)],
   ])('recognizes a statement with %s', (_, xml) => {
     expect(sniff(xml)).toBe(true)
   })
@@ -807,6 +808,9 @@ describe('sniff', () => {
     ['a document type declaration', VERSION_08.replace('?>', '?>\n<!DOCTYPE Document>')],
     ['text in front', `Statement\n${VERSION_08}`],
     ['the elements after 4 KB', VERSION_08.replace('?>', `?>\n<!--${' '.repeat(4096)}-->`)],
+    ['an unclosed comment', VERSION_08.replace('?>', '?>\n<!-->')],
+    ['an empty Document', '<Document/><BkToCstmrStmt>'],
+    ['an empty BkToCstmrStmt', '<Document><BkToCstmrStmt/>'],
     ['an MT940 file', ':20:STARTUMSE\n:25:BE68539007547034\n:28C:1/1\n:60F:C261223EUR100,00\n'],
     ['a CSV file', 'Datum;Bedrag;Omschrijving\n24/12/2026;-12,50;<Document><BkToCstmrStmt>\n'],
     ['nothing', ''],

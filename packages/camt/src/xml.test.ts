@@ -132,6 +132,14 @@ describe('throws with the line and the column', () => {
     ],
     ['<a xmlns:p=""/>', 'Expected a namespace for the p prefix, got "" on line 1, column 4'],
     [
+      '<p:1 xmlns:p="urn:p"/>',
+      'Expected a local name that starts with a letter or "_", got "p:1" on line 1, column 2',
+    ],
+    [
+      '<a xmlns:p="urn:p" p:-b="1"/>',
+      'Expected a local name that starts with a letter or "_", got "p:-b" on line 1, column 20',
+    ],
+    [
       '<a><?xml version="1.0"?></a>',
       'Expected the XML declaration at the start of the file, got "<?xml version=\\"1.0\\"?" on line 1, column 4',
     ],

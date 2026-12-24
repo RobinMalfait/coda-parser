@@ -63,14 +63,14 @@ export function sniff(text: string) {
         ? '?>'
         : null
     if (close !== null) {
-      let end = head.indexOf(close, i + 2)
+      // After the `<!--` or `<?`, so `<!-->` doesn't close itself
+      let end = head.indexOf(close, i + (close === '-->' ? 4 : 2))
       if (end === -1) return false
       i = end + close.length
       continue
     }
 
-    // [40] STag, up to the end of its name. Its attributes can't contain a `<`, so the next `<` after
-    // it starts the next tag.
+    // [40] STag, up to the end of its name
     let start = i + 1
     let end = start
     while (end < head.length && !isNameEnd(head.charCodeAt(end))) end += 1
@@ -78,8 +78,21 @@ export function sniff(text: string) {
 
     let name = head.slice(start, end)
     names.push(name.slice(name.indexOf(':') + 1))
-    i = head.indexOf('>', end)
-    if (i === -1) return false
+
+    // An attribute value may contain a `>`
+    i = end
+    while (i < head.length && head.charCodeAt(i) !== GREATER_THAN) {
+      let quote = head.charCodeAt(i)
+      if (quote === DOUBLE_QUOTE || quote === SINGLE_QUOTE) {
+        i = head.indexOf(String.fromCharCode(quote), i + 1)
+        if (i === -1) return false
+      }
+      i += 1
+    }
+    if (i === head.length) return false
+
+    // [44] EmptyElemTag: an empty Document or BkToCstmrStmt has no statements
+    if (head.charCodeAt(i - 1) === SLASH) return false
     i += 1
   }
 
@@ -1171,6 +1184,8 @@ const TAB = 0x09
 const LINE_BREAK = 0x0a
 const CARRIAGE_RETURN = 0x0d
 const SPACE = 0x20
+const DOUBLE_QUOTE = 0x22
+const SINGLE_QUOTE = 0x27
 const PLUS = 0x2b
 const DASH = 0x2d
 const DOT = 0x2e
