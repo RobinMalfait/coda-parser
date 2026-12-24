@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-packages/coda             coda-parser: Belgian CODA statements, read and written
+packages/coda             @robinmalfait/coda-parser: Belgian CODA statements, read and written
 packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements (empty for now)
 packages/bank-statements  @robinmalfait/bank-statements: everything in one package. Reads any
                           export, holds the presets and re-exports every parser (empty for now)
@@ -10,13 +10,13 @@ packages/core             @robinmalfait/bank-statement-core: the shared types an
 ```
 
 Each package is published on its own, with its own version, changelog and tags
-(`coda-parser@1.0.2`). The repository only holds bank statement formats and how banks use them.
+(`@robinmalfait/coda-parser@1.1.0`). The repository only holds bank statement formats and how banks use them.
 Parsers for anything else belong elsewhere.
 
 ## Packages depend in one direction
 
 `core` depends on nothing. A format parser depends on `core` only. `bank-statements` depends on the
-format parsers and `core`. So a parser can be used on its own, and installing `coda-parser` doesn't
+format parsers and `core`. So a parser can be used on its own, and installing `@robinmalfait/coda-parser` doesn't
 pull in CAMT.
 
 `bank-statements` is also the one package to install for everything. It re-exports every parser,
@@ -104,8 +104,8 @@ Releases are manual, one package at a time. Bump its version, update its `CHANGE
 [Keep a Changelog](https://keepachangelog.com) format, then publish and tag it:
 
 ```sh
-pnpm --filter coda-parser publish
-git tag coda-parser@x.y.z
+pnpm --filter @robinmalfait/coda-parser publish
+git tag @robinmalfait/coda-parser@x.y.z
 ```
 
 `publish` runs the package's `prepublishOnly`: the type check, the tests and the build.

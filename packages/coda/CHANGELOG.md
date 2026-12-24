@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The package is now published as `@robinmalfait/coda-parser`. `coda-parser` gets no new versions
+
+```diff
+- import { parse } from 'coda-parser'
++ import { parse } from '@robinmalfait/coda-parser'
+```
+
 ## [1.0.1] - 2026-12-24
 
 ### Fixed
