@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the multiple file code to the trailer, `multiple_file_code`
 - Add `toStatements`, which maps parsed statements to the shared `Statement` and `Transaction` types of `@robinmalfait/bank-statement-core`, with the IBAN of the account and the counterparty
 - Add `sniff`, which tells whether a text looks like a CODA file without parsing it
 
@@ -30,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Throw when a transaction code or the account structure isn't a number, instead of reading a blank account structure as a Belgian account number
 - Count blank lines at the start of a file in the line numbers of errors
 - Quote only the record identification of an unexpected record in its error, not the whole record
+- Throw when a detail isn't preceded by its total outside a separate application, instead of returning a movement that isn't part of the totals and balances as a transaction
+- Throw when the next code of a movement or information record doesn't match the parts that follow it
+- Throw when an information record's detail number doesn't go up, instead of only when it repeats the previous one
+- Throw when a statement follows a trailer whose multiple file code says it's the last file
 
 ## [1.0.1] - 2026-12-24
 

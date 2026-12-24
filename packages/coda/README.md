@@ -101,7 +101,7 @@ import { parse, stringify } from '@robinmalfait/coda-parser'
 let contents = stringify(parse(original))
 ```
 
-The trailer record (number of records and totals) is always calculated from the movements. Values that don't fit in the file throw an error. The new balance is not, so it throws when you change the movements without updating the new balance.
+The trailer record (number of records, totals and the multiple file code) is always calculated from the movements and the order of the statements. Values that don't fit in the file throw an error. The new balance is not, so it throws when you change the movements without updating the new balance.
 
 The result contains the same data, but is not guaranteed to be identical to the original file: `parse` ignores padding, repeated spaces and empty records, so these can be different.
 
