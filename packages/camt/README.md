@@ -17,6 +17,19 @@ as well as `camt.053.001.08` and the versions in between. Elements are read by t
 without a namespace or a prefix. Amounts are whole numbers in thousandths, and a statement whose
 summary doesn't match its entries throws.
 
+Nothing in a file is lost. The message, every statement, entry and transaction details have an
+`unread` list with the elements in them that no field reads, such as a securities account or the
+capabilities of a card terminal, each with its path and its element:
+
+```ts
+message.statements[0].entries[0].unread
+// [{ path: 'Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/CardTx/POI/Cpblties', element: { kind: 'element', name: 'Cpblties', … } }]
+```
+
+Supplementary data (`SplmtryData`) may hold any XML, so its envelope stays an element too. The
+availability of balances and entries, the technical input channel, card transactions, related
+remittance information and cash deposits have fields of their own.
+
 The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!DOCTYPE>`.
 
 `toStatements` maps a message to the statements of `@robinmalfait/bank-statement-core`, the same
