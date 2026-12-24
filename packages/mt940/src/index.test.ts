@@ -273,6 +273,22 @@ it.each([
     ':61:2501011301C0,NTRFNONREF',
     'Expected an entry date within half a year of 2025-01-01, got "1301"',
   ],
+  // 183 days after 1 January 2024 and 183 days before 1 January 2025
+  [
+    'Entry date as far in the year before as in the year after',
+    ':61:2407020101C0,NTRFNONREF',
+    'Expected an entry date within half a year of 2024-07-02, got "0101"',
+  ],
+  [
+    'SWIFT transfer that is not a message type',
+    ':61:250101C0,SABCNONREF',
+    'Expected the message type of a SWIFT transfer, got "SABC"',
+  ],
+  [
+    'SWIFT transfer below MT 100',
+    ':61:250101C0,S099NONREF',
+    'Expected the message type of a SWIFT transfer, got "S099"',
+  ],
   ['Unknown mark', ':61:250101X0,NTRFNONREF', 'Expected a statement line'],
   ['Unknown transaction type', ':61:250101C0,XTRFNONREF', 'Expected a statement line'],
   ['Amount without comma', ':61:250101C1250NTRFNONREF', 'Expected an amount, got "1250"'],
@@ -498,7 +514,7 @@ it.each([
       ':62F:C250101EUR0,',
       ':86:1\n2\n3\n4\n5\n6\n7',
     ],
-    'Expected at most 6 line(s), got "1\\n2\\n3\\n4\\n5\\n6\\n7" on line 6',
+    'Expected at most 6 line(s), got 7 on line 6',
   ],
   [
     'Field of an MT 942',
@@ -521,10 +537,20 @@ it.each([
     'Expected a statement number, got "123456" on line 3',
   ],
   ['Blank reference', [':20:   '], 'Expected a value, got "" on line 1'],
+  ['Reference of 2 lines', [':20:REF', 'MORE'], 'Expected at most 1 line(s), got 2 on line 1'],
+  ['Reference that starts with a slash', [':20:/REF'], 'got "/REF" on line 1'],
+  ['Reference that ends with a slash', [':20:REF/'], 'got "REF/" on line 1'],
+  ['Related reference with 2 slashes', [':20:REF', ':21:A//B'], 'got "A//B" on line 2'],
+  // Option P has the identifier code on the next line, the field without an option doesn't
   [
-    'Reference of 2 lines',
-    [':20:REF', 'MORE'],
-    'Expected at most 1 line(s), got "REF\\nMORE" on line 1',
+    'Identifier code without option P',
+    [':20:REF', ':25:NL41INGB0751121886', 'INGBNL2A'],
+    'Expected at most 1 line(s), got 2 on line 2',
+  ],
+  [
+    'Option P without identifier code',
+    [':20:REF', ':25P:NL41INGB0751121886'],
+    'Expected an account and identifier code, got "NL41INGB0751121886" on line 2',
   ],
   [
     'Identifier code that is not a BIC',
@@ -538,6 +564,47 @@ it.each([
   ],
 ])('should throw on a message with: %s', (_, lines, error) => {
   expect(() => parse(message(...lines))).toThrow(error)
+})
+
+it('should parse a file that starts with a byte order mark', () => {
+  let [{ transaction_reference }] = parse(
+    '\ufeff' + message(':20:REF', ':25:1', ':28C:1', ':60F:C250101EUR0,', ':62F:C250101EUR0,')
+  )
+
+  expect(transaction_reference).toBe('REF')
+})
+
+// An error is about the start of a field, the rest is someone's payments
+it('should only quote the start of a field in an error', () => {
+  let lines = Array.from({ length: 1000 }, (_, i) => `Payment ${i} to Jan Peeters`)
+
+  expect(() => parse(statement([':61:250101C0,NTRFNONREF', `:86:${lines.join('\n')}`]))).toThrow(
+    /^Expected at most 6 line\(s\), got 1000 on line 6$/
+  )
+  expect(() =>
+    parse(statement([`:61:250101C0,NTRFNONREF${'X'.repeat(1000)}`, 'more', 'and more']))
+  ).toThrow(/^Expected at most 2 lines, got 3 on line 5$/)
+  expect(() => parse(message(':20:REF', ':25:1', ':28C:1', `:60F:${'X'.repeat(1000)}`))).toThrow(
+    `Expected a balance, got "${'X'.repeat(40)}…" on line 4`
+  )
+})
+
+// 999999999999,00 is the largest amount in 15 characters with 2 decimals. Ten of them are more than
+// Number.MAX_SAFE_INTEGER thousandths, where 0,001 is lost, so the debits would bring the total back
+// to 0 instead of 0,001.
+it('should throw when the statement lines add up past the safe integers', () => {
+  let lines = [
+    ...Array.from({ length: 10 }, () => ':61:250101C999999999999,00NTRFNONREF'),
+    ...Array.from({ length: 10 }, () => ':61:250101D999999999999,00NTRFNONREF'),
+  ]
+
+  expect(() =>
+    parse(
+      message(':20:REF', ':25:1', ':28C:1', ':60F:C250101EUR0,001', ...lines, ':62F:C250101EUR0,')
+    )
+  ).toThrow(
+    'Expected the statement lines to add up to a smaller amount in the message that starts on line 1'
+  )
 })
 
 it('should parse a statement number with its leading zeros', () => {

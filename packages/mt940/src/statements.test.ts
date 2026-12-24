@@ -129,6 +129,7 @@ describe('sniff', () => {
     ],
     ['a file that ends after the opening balance', ':20:REFERENCE\n:60F:C250210EUR0,'],
     ['an intermediate opening balance', statement('NL41INGB0751121886').replace(':60F:', ':60M:')],
+    ['a file with a byte order mark', `\ufeff${statement('NL41INGB0751121886')}`],
   ])('should recognize %s', (_, file) => {
     expect(sniff(file)).toBe(true)
   })
