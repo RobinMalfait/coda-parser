@@ -148,7 +148,7 @@ describe('bunq MT940 (unverified)', () => {
 
   it('should throw on information in another layout', () => {
     expect(() => parse(file.replace('/NAME/bunq/REMI/', '/NAAM/bunq/OMSCHRIJVING/'))).toThrow(
-      'Expected /NAME/…/REMI/…, got "/IBAN/NL59BUNQ2000000002/NAAM/bunq/OMSCHRIJVING/bunq Payday 2025-01-07 EUR" in transaction 5 of statement 1'
+      'Expected /NAME/…/REMI/…, got "/IBAN/NL59BUNQ2000000002/NAAM/bunq/OMSCH…" in transaction 5 of statement 1'
     )
   })
 
@@ -211,7 +211,8 @@ describe('bunq MT940 (unverified)', () => {
       {
         counterparty: { name: 'Shopify* 123456789', account: null, address: null, ultimate: null },
         communication: { type: 'unstructured', value: 'Shopify* 123456789 Dublin, IE' },
-        instructed_amount: { amount: 17980, currency: 'USD', rate: 0.98109 },
+        // A payment of 17.64 EUR, so the 17.98 USD it was in are a debit as well
+        instructed_amount: { amount: -17980, currency: 'USD', rate: 0.98109 },
       },
       {
         counterparty: {
@@ -229,6 +230,30 @@ describe('bunq MT940 (unverified)', () => {
         instructed_amount: null,
       },
     ])
+  })
+
+  it('should keep an original amount in the currency of the account out of the shared statements', () => {
+    let [statement] = parse(
+      file.replace('17.98 USD, 1 USD = 0.98109 EUR', '17.64 EUR, 1 EUR = 1.00000 EUR')
+    )
+    let [{ transactions }] = toStatements([statement])
+
+    expect(statement.transactions[3].instructed_amount).toEqual({
+      amount: 17640,
+      currency: 'EUR',
+      rate: 1,
+    })
+    expect(transactions[3].instructed_amount).toBe(null)
+  })
+
+  it('should throw on an original amount that is not a safe integer in thousandths', () => {
+    expect(() => parse(file.replace('17.98 USD, 1 USD', '9007199254740.993 USD, 1 USD'))).toThrow(
+      'Expected a smaller amount, got "9007199254740.993" in transaction 4 of statement 1'
+    )
+  })
+
+  it('should read a file that starts with a byte order mark', () => {
+    expect(parse(`\ufeff${file}`)).toHaveLength(1)
   })
 
   it('should keep a counterparty account with wrong check digits, without IBAN', () => {

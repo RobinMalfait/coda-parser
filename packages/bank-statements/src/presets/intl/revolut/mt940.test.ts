@@ -55,8 +55,25 @@ describe('Revolut MT940 (unverified)', () => {
 
   it('should throw on information without subfields', () => {
     expect(() => parse(file.replace('^20FORUM GDANSK', 'FORUM GDANSK'))).toThrow(
-      'Expected subfields such as ^20…, got "FORUM GDANSK\\n^22/OCMT/PLN 55.00/RATE/4.40\\n^23MASTERCARD 516760XXXXXX8298" in transaction 1 of statement 1'
+      'Expected subfields such as ^20…, got "FORUM GDANSK\\n^22/OCMT/PLN 55.00/RATE/4.4…" in transaction 1 of statement 1'
     )
+  })
+
+  it('should throw on a subfield inside a line, which could be part of a name', () => {
+    let forged = file.replace(
+      '^23MASTERCARD 516760XXXXXX8298',
+      '^20Promo ^32Someone Else\n^32Jan Kowalski'
+    )
+
+    expect(() => parse(forged)).toThrow(
+      'Expected subfields such as ^20…, got "^20FORUM GDANSK\\n^22/OCMT/PLN 55.00/RATE/…" in transaction 1 of statement 1'
+    )
+  })
+
+  it('should keep a ^ that does not start a subfield in the value', () => {
+    let [{ transactions }] = parse(file.replace('^20FORUM GDANSK', '^20FORUM ^_^ GDANSK'))
+
+    expect(transactions[0].subfields[0]).toEqual({ code: '20', value: 'FORUM ^_^ GDANSK' })
   })
 
   it('should map to the shared statements, with the counterparty of subfields 32 and 38', () => {

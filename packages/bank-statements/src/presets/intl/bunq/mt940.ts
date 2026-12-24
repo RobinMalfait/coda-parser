@@ -1,4 +1,10 @@
-import { isValidIban, normalizeIban, type Account } from '@robinmalfait/bank-statement-core'
+import {
+  isValidIban,
+  normalizeIban,
+  parseDecimalAmount,
+  quote,
+  type Account,
+} from '@robinmalfait/bank-statement-core'
 import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
 import { consistsOf, isAlphanumeric, isCurrency, splitDecimal, update } from '../../read.ts'
 
@@ -17,7 +23,10 @@ export const bank = { name: 'bunq', bic: ['BUNQNL2A'] }
 //
 // Both are replaced line by line, so errors still point to the right line.
 export function parse(contents: string) {
-  let lines = contents.split('\n')
+  // Tools that save the file as UTF-8 can put a byte order mark in front of it
+  let lines = (contents.charCodeAt(0) === BYTE_ORDER_MARK ? contents.slice(1) : contents).split(
+    '\n'
+  )
   for (let [i, line] of lines.entries()) {
     if (
       line.trimEnd() === 'BUNQNL2A' &&
@@ -40,7 +49,7 @@ export function parse(contents: string) {
     let number = identification.slice(0, space)
     let currency = identification.slice(space + 1)
     if (space === -1 || !isValidIban(number) || !isCurrency(currency)) {
-      throw new Error(`Expected an IBAN and a currency, got "${identification}" in ${where}`)
+      throw new Error(`Expected an IBAN and a currency, got ${quote(identification)} in ${where}`)
     }
 
     return update(statement, {
@@ -73,11 +82,17 @@ export function toStatements(statements: ReturnType<typeof parse>) {
         remittance_information === null
           ? null
           : { type: 'unstructured', value: remittance_information }
-      transaction.instructed_amount = instructed_amount && {
-        amount: instructed_amount.amount,
-        currency: instructed_amount.currency,
-        rate: instructed_amount.rate,
-      }
+      // bunq writes the original amount without a sign, the shared one has the sign of the
+      // transaction
+      transaction.instructed_amount =
+        instructed_amount === null || instructed_amount.currency === currency
+          ? null
+          : {
+              amount:
+                transaction.amount < 0 ? 0 - instructed_amount.amount : instructed_amount.amount,
+              currency: instructed_amount.currency,
+              rate: instructed_amount.rate,
+            }
     }
     return statement
   })
@@ -101,8 +116,7 @@ function toAccount(number: string): Account {
 // /NAME/Shopify* 123456789/REMI/Shopify* 123456789 Dublin, IE
 // 17.98 USD, 1 USD = 0.98109 EUR
 function parseInformation(information: string | null, where: string) {
-  let fail = () =>
-    new Error(`Expected /NAME/…/REMI/…, got ${JSON.stringify(information)} in ${where}`)
+  let fail = () => new Error(`Expected /NAME/…/REMI/…, got ${quote(information ?? '')} in ${where}`)
 
   let value = information ?? ''
   let account: string | null = null
@@ -118,7 +132,7 @@ function parseInformation(information: string | null, where: string) {
 
   let name = value.slice(6, remi)
   let lines = value.slice(remi + 6).split('\n')
-  let original = parseOriginalAmount(lines.at(-1)!)
+  let original = parseOriginalAmount(lines.at(-1)!, where)
   if (original !== null) lines.pop()
 
   return {
@@ -136,7 +150,7 @@ function parseInformation(information: string | null, where: string) {
 }
 
 // `17.98 USD, 1 USD = 0.98109 EUR`, or `null` when the line is something else
-function parseOriginalAmount(line: string) {
+function parseOriginalAmount(line: string, where: string) {
   let [amount, currency, one, again, equals, rate, target, ...rest] = line.split(' ')
   let digits = splitDecimal(amount, '.')
   let rateDigits = rate === undefined ? null : splitDecimal(rate, '.')
@@ -156,10 +170,19 @@ function parseOriginalAmount(line: string) {
     return null
   }
 
+  let thousandths
+  try {
+    thousandths = parseDecimalAmount(amount, { decimal: '.' })
+  } catch (error) {
+    throw new Error(`${(error as Error).message} in ${where}`, { cause: error })
+  }
+
   return {
-    /** Whole number in thousandths, e.g.: `17980` is 17.980 */
-    amount: Number(digits[0] + digits[1].padEnd(3, '0')),
+    /** Whole number in thousandths, without a sign, e.g.: `17980` is 17.980 */
+    amount: thousandths,
     currency: again,
     rate: Number(rate),
   }
 }
+
+const BYTE_ORDER_MARK = 0xfeff

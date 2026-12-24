@@ -1,3 +1,4 @@
+import { quote } from '@robinmalfait/bank-statement-core'
 import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
 import { consistsOf, isDigit, isUppercase, splitDecimal, update } from '../../read.ts'
 
@@ -23,7 +24,7 @@ export function parse(contents: string) {
         // which its CSV export has as well
         let id = transaction.supplementary_details
         if (id !== null && !isWiseId(id)) {
-          throw new Error(`Expected a Wise transaction id, got "${id}" in ${where}`)
+          throw new Error(`Expected a Wise transaction id, got ${quote(id)} in ${where}`)
         }
 
         // `:86:` is only there for a conversion, with the exchange rate
@@ -35,7 +36,7 @@ export function parse(contents: string) {
               ? splitDecimal(information.slice(6, -1), ',')
               : null
           if (digits === null) {
-            throw new Error(`Expected /EXCH/…/, got "${information}" in ${where}`)
+            throw new Error(`Expected /EXCH/…/, got ${quote(information)} in ${where}`)
           }
           rate = Number(`${digits[0]}.${digits[1]}`)
         }
