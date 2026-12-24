@@ -250,6 +250,15 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1
 
+  packages/mt940:
+    devDependencies:
+      fast-check:
+        specifier: ^5.0.1
+        version: 5.0.1
+      mitata:
+        specifier: ^1.0.34
+        version: 1.0.34
+
 packages:
 
   '@jridgewell/resolve-uri@3.1.3':

@@ -1,0 +1,45 @@
+{
+  "name": "@robinmalfait/mt940-parser",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Parse SWIFT MT940 bank statements",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "tdd": "vitest watch",
+    "bench": "node src/index.bench.ts",
+    "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --minify && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "mt940",
+    "swift",
+    "parser"
+  ],
+  "author": "Robin Malfait",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobinMalfait/bank-statements.git",
+    "directory": "packages/mt940"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1",
+    "mitata": "^1.0.34"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  }
+}
