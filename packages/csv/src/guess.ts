@@ -1,4 +1,9 @@
-import { parseDate, parseDecimalAmount, type DateFormat } from '@robinmalfait/bank-statement-core'
+import {
+  parseDate,
+  parseDecimalAmount,
+  quote,
+  type DateFormat,
+} from '@robinmalfait/bank-statement-core'
 import type { Columns, DecimalMark, Delimiter, Options } from './index.ts'
 import { isCurrency, readRows, toText, type Row } from './read.ts'
 
@@ -399,7 +404,7 @@ export function guess(input: string | Uint8Array): Guess {
   )
   if (formats.length === 0) {
     throw new Error(
-      `Expected the columns "${columns.booking_date}" and "${columns.value_date}" to have dates in the same format`
+      `Expected the columns ${quote(columns.booking_date)} and ${quote(columns.value_date!)} to have dates in the same format`
     )
   }
   let date = formats[0]

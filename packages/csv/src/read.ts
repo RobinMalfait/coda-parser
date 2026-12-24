@@ -1,3 +1,4 @@
+import { quote } from '@robinmalfait/bank-statement-core'
 import type { Delimiter } from './index.ts'
 
 export function toText(input: string | Uint8Array) {
@@ -142,7 +143,7 @@ export function isCurrency(value: string) {
 
 export function parseCurrency(value: string) {
   if (!isCurrency(value)) {
-    throw new Error(`Expected an ISO 4217 currency code, got "${value}"`)
+    throw new Error(`Expected an ISO 4217 currency code, got ${quote(value)}`)
   }
   return value
 }
