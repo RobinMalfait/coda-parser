@@ -251,6 +251,9 @@ importers:
       saxes:
         specifier: ^6.0.0
         version: 6.0.0
+      xmllint-wasm:
+        specifier: ^5.3.0
+        version: 5.3.0(@types/node@26.6.12)
 
   packages/coda:
     devDependencies:
@@ -1083,6 +1086,12 @@ packages:
   xmlchars@2.2.0:
     resolution: {integrity: sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==}
 
+  xmllint-wasm@5.3.0:
+    resolution: {integrity: sha512-sEgRXdf2t13eYCFCURmCE6h2hwleEOIS9VL/jOh9JJJnez2YXIooi2Ghm05/JZEPXyPawN8sMASPVZlmh8Sd6A==}
+    engines: {node: '>=16'}
+    peerDependencies:
+      '@types/node': '>=16'
+
 snapshots:
 
   '@jridgewell/resolve-uri@3.1.3': {}
@@ -1441,3 +1450,7 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   xmlchars@2.2.0: {}
+
+  xmllint-wasm@5.3.0(@types/node@26.6.12):
+    dependencies:
+      '@types/node': 26.6.12

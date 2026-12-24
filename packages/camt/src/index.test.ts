@@ -1,0 +1,534 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { parse, type Message } from './index.ts'
+
+function sample(name: string) {
+  return readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
+}
+
+// genkgo/camt, a PHP parser, comes with what it reads from each of its samples. Those of one
+// statement are compared here, its result for several statements leaves statements out.
+describe('reads the samples of genkgo/camt the same', () => {
+  let files = readdirSync(new URL('./samples/genkgo/', import.meta.url)).filter(
+    (file) => file.endsWith('.json') && file !== 'camt053.v2.multi.statement.json'
+  )
+
+  // ISO 4217 minor units of the currencies in the samples, genkgo/camt counts in them
+  const MINOR_UNITS: Record<string, number> = { EUR: 2, SEK: 2, CHF: 2, USD: 2, JPY: 0 }
+
+  // genkgo/camt reads a date as midnight in UTC, and a time in UTC
+  function instant(
+    value: { type: 'date'; date: string } | { type: 'date_time'; date_time: string } | null
+  ) {
+    if (value === null) return null
+    let date =
+      value.type === 'date' ? new Date(`${value.date}T00:00:00Z`) : new Date(value.date_time)
+    return date.toISOString().replace('.000Z', '+00:00')
+  }
+
+  function minorUnits(value: number, currency: string, creditDebit: 'CRDT' | 'DBIT' | null) {
+    let units = Math.round(value / 10 ** (3 - MINOR_UNITS[currency]))
+    return `${creditDebit === 'DBIT' ? -units : units}`
+  }
+
+  function ours(message: Message) {
+    let [statement] = message.statements
+    return {
+      message_id: message.group_header.message_id,
+      account:
+        statement.account.id.type === 'iban' ? statement.account.id.iban : statement.account.id.id,
+      balances: statement.balances.map((balance) => ({
+        type: balance.type.code.value,
+        amount: minorUnits(balance.amount.value, balance.amount.currency, balance.credit_debit),
+        currency: balance.amount.currency,
+        date: instant(balance.date),
+      })),
+      entries: statement.entries.map((entry) => {
+        let [transaction] = entry.details.flatMap((details) => details.transactions)
+        let parties = transaction?.related_parties
+        return {
+          amount: minorUnits(entry.amount.value, entry.amount.currency, entry.credit_debit),
+          currency: entry.amount.currency,
+          credit_debit: entry.credit_debit,
+          status: entry.status.value,
+          account_servicer_reference: entry.account_servicer_reference,
+          booking_date: instant(entry.booking_date),
+          value_date: instant(entry.value_date),
+          domain: entry.bank_transaction_code.domain,
+          proprietary: entry.bank_transaction_code.proprietary && {
+            code: entry.bank_transaction_code.proprietary.code,
+            issuer: entry.bank_transaction_code.proprietary.issuer ?? '',
+          },
+          end_to_end_id: transaction?.references?.end_to_end_id ?? null,
+          parties: [
+            parties?.ultimate_creditor ?? null,
+            parties?.creditor ?? null,
+            parties?.ultimate_debtor ?? null,
+            parties?.debtor ?? null,
+          ]
+            .filter((party) => party !== null)
+            .map((party) => party.name),
+          creditor_reference:
+            transaction?.remittance_information?.structured[0]?.creditor_reference?.reference ??
+            null,
+        }
+      }),
+    }
+  }
+
+  function theirs(json: any) {
+    let [entry] = json.getEntries
+    let record = entry?.getRecord
+    let BALANCE_TYPES: Record<string, string[]> = {
+      opening: ['OPBD', 'PRCD'],
+      opening_available: ['OPAV'],
+      closing: ['CLBD'],
+      closing_available: ['CLAV'],
+      forward_available: ['FWAV'],
+      information: ['INFO'],
+      interim_available: ['ITAV'],
+      interim: ['ITBD'],
+      expected_credit: ['XPCD'],
+    }
+    return {
+      message_id: json.getGroupHeader.getMessageId,
+      account: record?.getAccount.getIdentification,
+      balances: record?.getBalances.map((balance: any) => ({
+        type: expect.toBeOneOf(BALANCE_TYPES[balance.getType]),
+        amount: balance.getAmount.getAmount,
+        currency: balance.getAmount.getCurrency.getCode,
+        date: balance.getDate[0],
+      })),
+      entries: json.getEntries.map((entry: any) => {
+        let transaction = entry.getTransactionDetail
+        return {
+          amount: entry.getAmount.getAmount,
+          currency: entry.getAmount.getCurrency.getCode,
+          credit_debit: entry.getCreditDebitIndicator,
+          status: entry.getStatus,
+          account_servicer_reference: entry.getAccountServicerReference,
+          booking_date: entry.getBookingDate?.[0] ?? null,
+          value_date: entry.getValueDate?.[0] ?? null,
+          domain: entry.getBankTransactionCode.getDomain && {
+            code: entry.getBankTransactionCode.getDomain.getCode,
+            family: {
+              code: entry.getBankTransactionCode.getDomain.getFamily.getCode,
+              sub_family: entry.getBankTransactionCode.getDomain.getFamily.getSubFamilyCode,
+            },
+          },
+          proprietary: entry.getBankTransactionCode.getProprietary && {
+            code: entry.getBankTransactionCode.getProprietary.getCode,
+            issuer: entry.getBankTransactionCode.getProprietary.getIssuer,
+          },
+          end_to_end_id: transaction?.getReference?.getEndToEndId ?? null,
+          parties: (transaction?.getRelatedParties ?? []).map(
+            (party: any) => party.getRelatedPartyType.getName
+          ),
+          creditor_reference:
+            transaction?.getRemittanceInformation?.getCreditorReferenceInformation?.getRef ?? null,
+        }
+      }),
+    }
+  }
+
+  it.each(files)('%s', (file) => {
+    let message = parse(sample(`genkgo/${file.replace('.json', '.xml')}`))
+    let json = JSON.parse(sample(`genkgo/${file}`))
+
+    let expected = theirs(json)
+    let actual = ours(message)
+    if (json.getEntries.length === 0) {
+      expect(actual.message_id).toBe(expected.message_id)
+      expect(actual.entries).toEqual([])
+    } else {
+      expect(actual).toEqual(expected)
+    }
+  })
+
+  it('camt053.v2.multi.statement.xml', () => {
+    let message = parse(sample('genkgo/camt053.v2.multi.statement.xml'))
+
+    expect(
+      message.statements.map((statement) => ({
+        id: statement.id,
+        entries: statement.entries.map((entry) => [entry.credit_debit, entry.amount]),
+      }))
+    ).toEqual([
+      { id: '253EURNL26VAYB8060476890', entries: [['CRDT', { value: 8850, currency: 'EUR' }]] },
+      { id: '254EURNL26VAYB8060476890', entries: [['DBIT', { value: 7000, currency: 'EUR' }]] },
+    ])
+  })
+
+  it('camt053.v2.wrong.xml', () => {
+    expect(() => parse(sample('genkgo/camt053.v2.wrong.xml'))).toThrowError(
+      'Expected a Stmt in Document/BkToCstmrStmt'
+    )
+  })
+})
+
+// The examples in chapter 7 of the Febelfin guideline, with the values the guideline shows
+describe('reads the Febelfin subset', () => {
+  let message = parse(sample('febelfin.xml'))
+  let [statement] = message.statements
+  let transactions = statement.entries.map((entry) =>
+    entry.details.flatMap((details) => details.transactions)
+  )
+
+  it('reads the statement (7.3)', () => {
+    expect(message.version).toBe('camt.053.001.02')
+    expect(message.group_header).toEqual({
+      message_id: 'XML-Example',
+      created_at: '2009-05-12T00:00:00',
+      recipient: expect.objectContaining({ name: 'Name Recipient' }),
+      pagination: { page: '1', last: true },
+      additional_information: null,
+    })
+    expect(statement).toMatchObject({
+      id: 'XML-Example_2009-05-12T00:00:00',
+      electronic_sequence: '128',
+      legal_sequence: '130',
+      period: { from: '2009-04-29T00:00:00', to: '2009-04-29T00:00:00' },
+      account: {
+        id: { type: 'iban', iban: 'BE55442968847144' },
+        type: { type: 'proprietary', value: 'Account Type' },
+        currency: 'EUR',
+        owner: {
+          name: 'Name Accountowner',
+          id: { type: 'organisation', other: [{ id: '00462920226', scheme: null, issuer: null }] },
+        },
+        servicer: { bic: 'ABANKBEB' },
+      },
+      balances: [
+        {
+          type: { code: { type: 'code', value: 'OPBD' } },
+          amount: { value: 1773750, currency: 'EUR' },
+          credit_debit: 'CRDT',
+          date: { type: 'date', date: '2009-04-28' },
+        },
+        { type: { code: { type: 'code', value: 'CLBD' } } },
+      ],
+    })
+  })
+
+  // The Belgian bank transaction code, as in CODA, is the proprietary code with the issuer BBA
+  it('reads the bank transaction codes (5.2)', () => {
+    expect(statement.entries.map((entry) => entry.bank_transaction_code.proprietary)).toEqual(
+      [
+        '0101000',
+        '4101000',
+        '1152000',
+        '1305000',
+        '0552000',
+        '0503000',
+        '0150000',
+        '0550000',
+        '0503000',
+        '4101000',
+      ].map((code) => ({ code, issuer: 'BBA' }))
+    )
+    expect(statement.entries[0].bank_transaction_code.domain).toEqual({
+      code: 'PMNT',
+      family: { code: 'ICDT', sub_family: 'ESCT' },
+    })
+  })
+
+  it('reads a single SEPA credit transfer (7.4.1)', () => {
+    expect(statement.entries[0]).toMatchObject({
+      amount: { value: 1024030, currency: 'EUR' },
+      credit_debit: 'DBIT',
+      status: { type: 'code', value: 'BOOK' },
+      booking_date: { type: 'date', date: '2008-10-20' },
+      value_date: { type: 'date', date: '2008-10-19' },
+      account_servicer_reference: 'Bank Reference',
+    })
+    expect(transactions[0]).toMatchObject([
+      {
+        related_parties: {
+          creditor: { type: 'party', name: 'HOTEL RESERVATION' },
+          creditor_account: { id: { type: 'iban', iban: 'DE79370400440123619900' } },
+        },
+        related_agents: { creditor_agent: { bic: 'COBADEFF370' } },
+        remittance_information: { unstructured: ['INV 2150135'], structured: [] },
+      },
+    ])
+  })
+
+  it('reads the amounts in another currency (7.4.2)', () => {
+    expect(statement.entries[1].details[0].batch).toEqual({
+      message_id: null,
+      payment_information_id: 'GD0819000000191',
+      number_of_transactions: 4,
+      total_amount: { value: 29214470, currency: 'EUR' },
+      credit_debit: 'DBIT',
+    })
+    expect(transactions[1][0].amount_details).toMatchObject({
+      instructed: { amount: { value: 7500000, currency: 'GBP' } },
+      counter_value: {
+        amount: { value: 9514530, currency: 'EUR' },
+        currency_exchange: {
+          source_currency: 'GBP',
+          target_currency: 'EUR',
+          unit_currency: 'EUR',
+          exchange_rate: 0.788268,
+        },
+      },
+    })
+  })
+
+  it('reads charges and taxes (7.4.3)', () => {
+    expect(transactions[2][0]).toMatchObject({
+      amount_details: { proprietary: [{ type: '100', amount: { value: 19210, currency: 'EUR' } }] },
+      charges: {
+        total: null,
+        records: [
+          {
+            amount: { value: 2470, currency: 'EUR' },
+            credit_debit: 'DBIT',
+            type: { type: 'proprietary', id: '014', issuer: 'BBA' },
+            tax: { id: '011', rate: 0.21, amount: { value: 520, currency: 'EUR' } },
+          },
+        ],
+      },
+      tax: {
+        total: { value: 7400, currency: 'EUR' },
+        records: [
+          {
+            type: '051',
+            amount: {
+              rate: 0.25,
+              taxable_base: { value: 15750, currency: 'EUR' },
+              total: { value: 3940, currency: 'EUR' },
+            },
+          },
+          {
+            type: '429',
+            amount: { rate: null, taxable_base: null, total: { value: 3460, currency: 'EUR' } },
+          },
+        ],
+      },
+    })
+  })
+
+  // The Belgian structured communication has the issuer BBA (4.2)
+  it('reads received payments with a structured creditor reference (7.4.7)', () => {
+    expect(transactions[6][0]).toMatchObject({
+      related_parties: { debtor: { name: 'HAYETTE CHRISTOPHE' } },
+      remittance_information: {
+        structured: [
+          {
+            creditor_reference: {
+              type: { code: { type: 'code', value: 'SCOR' }, issuer: 'BBA' },
+              reference: '080872301868',
+            },
+          },
+        ],
+      },
+    })
+  })
+
+  it('reads a direct debit with its mandate and return reason (7.4.9)', () => {
+    expect(statement.entries[8]).toMatchObject({ reversal: true, credit_debit: 'DBIT' })
+    expect(transactions[8][0]).toMatchObject({
+      references: { end_to_end_id: '0000337349', mandate_id: '300107' },
+      related_parties: { creditor: { name: 'SACHA TOUILLE' } },
+      related_dates: { acceptance: '2010-10-07T00:00:00', transaction: '2010-01-06T00:00:00' },
+      return_information: { reason: { type: 'code', value: 'MS03' } },
+    })
+  })
+})
+
+// A shortened statement of version 08, with the elements that changed since version 02
+let VERSION_08 = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr>
+      <MsgId>MSG-1</MsgId>
+      <CreDtTm>2026-12-24T10:30:00+01:00</CreDtTm>
+    </GrpHdr>
+    <Stmt>
+      <Id>STMT-1</Id>
+      <StmtPgntn><PgNb>1</PgNb><LastPgInd>true</LastPgInd></StmtPgntn>
+      <Acct><Id><IBAN>BE68539007547034</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="EUR">100.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-12-23</Dt></Dt>
+      </Bal>
+      <Ntry>
+        <Amt Ccy="EUR">12.50</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BookgDt><DtTm>2026-12-24T09:00:00+01:00</DtTm></BookgDt>
+        <BkTxCd><Domn><Cd>PMNT</Cd><Fmly><Cd>ICDT</Cd><SubFmlyCd>ESCT</SubFmlyCd></Fmly></Domn></BkTxCd>
+        <Chrgs>
+          <TtlChrgsAndTaxAmt Ccy="EUR">0.50</TtlChrgsAndTaxAmt>
+          <Rcrd><Amt Ccy="EUR">0.50</Amt><CdtDbtInd>DBIT</CdtDbtInd><Br>DEBT</Br></Rcrd>
+        </Chrgs>
+        <NtryDtls>
+          <TxDtls>
+            <Refs>
+              <EndToEndId>E2E-1</EndToEndId>
+              <UETR>5ab5d3c6-1f0e-4b5e-9a39-3e6b8a2f5d1c</UETR>
+            </Refs>
+            <Amt Ccy="EUR">12.50</Amt>
+            <CdtDbtInd>DBIT</CdtDbtInd>
+            <RltdPties>
+              <Cdtr><Pty><Nm>Bakery</Nm><PstlAdr><TwnNm>Gent</TwnNm><Ctry>BE</Ctry></PstlAdr></Pty></Cdtr>
+              <CdtrAcct><Id><IBAN>BE71096123456769</IBAN></Id></CdtrAcct>
+              <UltmtCdtr><Agt><FinInstnId><BICFI>GKCCBEBB</BICFI></FinInstnId></Agt></UltmtCdtr>
+            </RltdPties>
+            <RmtInf>
+              <Strd>
+                <CdtrRefInf>
+                  <Tp><CdOrPrtry><Cd>SCOR</Cd></CdOrPrtry><Issr>ISO</Issr></Tp>
+                  <Ref>RF18539007547034</Ref>
+                </CdtrRefInf>
+              </Strd>
+            </RmtInf>
+          </TxDtls>
+        </NtryDtls>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>`
+
+it('reads the elements that changed in version 08', () => {
+  let message = parse(VERSION_08)
+  let [entry] = message.statements[0].entries
+  let [transaction] = entry.details[0].transactions
+
+  expect(message.version).toBe('camt.053.001.08')
+  expect(message.statements[0].pagination).toEqual({ page: '1', last: true })
+  expect(entry.status).toEqual({ type: 'code', value: 'BOOK' })
+  expect(entry.booking_date).toEqual({ type: 'date_time', date_time: '2026-12-24T09:00:00+01:00' })
+  expect(entry.charges).toEqual({
+    total: { value: 500, currency: 'EUR' },
+    records: [
+      expect.objectContaining({
+        amount: { value: 500, currency: 'EUR' },
+        credit_debit: 'DBIT',
+        bearer: 'DEBT',
+      }),
+    ],
+  })
+  expect(transaction).toMatchObject({
+    references: { end_to_end_id: 'E2E-1', uetr: '5ab5d3c6-1f0e-4b5e-9a39-3e6b8a2f5d1c' },
+    amount: { value: 12500, currency: 'EUR' },
+    credit_debit: 'DBIT',
+    related_parties: {
+      creditor: {
+        type: 'party',
+        name: 'Bakery',
+        postal_address: { town_name: 'Gent', country: 'BE' },
+      },
+      creditor_account: { id: { type: 'iban', iban: 'BE71096123456769' } },
+      ultimate_creditor: { type: 'agent', bic: 'GKCCBEBB' },
+    },
+    remittance_information: {
+      structured: [
+        {
+          creditor_reference: {
+            type: { code: { type: 'code', value: 'SCOR' }, issuer: 'ISO' },
+            reference: 'RF18539007547034',
+          },
+        },
+      ],
+    },
+  })
+})
+
+it('reads a statement the same with a prefix or without a namespace', () => {
+  let prefixed = VERSION_08.replace(/<(\/?)([A-Za-z]+)/g, '<$1camt:$2').replace(
+    'xmlns="',
+    'xmlns:camt="'
+  )
+  let withoutNamespace = VERSION_08.replace(/ xmlns="[^"]*"/, '')
+
+  let expected = parse(VERSION_08)
+  expect(parse(prefixed)).toEqual(expected)
+  expected.version = null
+  expect(parse(withoutNamespace)).toEqual(expected)
+})
+
+describe('throws with the element', () => {
+  it.each([
+    [
+      ['<Amt Ccy="EUR">12.50</Amt>', '<Amt Ccy="EUR">12,50</Amt>'],
+      'Expected an amount, got "12,50" in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Amt',
+    ],
+    [
+      ['<Amt Ccy="EUR">12.50</Amt>', '<Amt Ccy="EUR">12.5001</Amt>'],
+      'Expected an amount with at most 3 decimals, got "12.5001" in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Amt',
+    ],
+    [
+      ['<Amt Ccy="EUR">12.50</Amt>', '<Amt>12.50</Amt>'],
+      'Expected a Ccy attribute in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Amt',
+    ],
+    [
+      ['<CdtDbtInd>DBIT</CdtDbtInd>', '<CdtDbtInd>DEBIT</CdtDbtInd>'],
+      'Expected one of CRDT, DBIT, got "DEBIT" in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/CdtDbtInd',
+    ],
+    [
+      ['<Dt>2026-12-23</Dt>', '<Dt>2026-02-30</Dt>'],
+      'Expected a date, got "2026-02-30" in Document/BkToCstmrStmt/Stmt[1]/Bal[1]/Dt/Dt',
+    ],
+    [
+      ['<IBAN>BE68539007547034</IBAN>', ''],
+      'Expected either an IBAN or an Othr in Document/BkToCstmrStmt/Stmt[1]/Acct/Id',
+    ],
+    [['<Sts><Cd>BOOK</Cd></Sts>', ''], 'Expected Sts in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]'],
+    [
+      ['<MsgId>MSG-1</MsgId>', '<MsgId>MSG-1</MsgId><MsgId>MSG-2</MsgId>'],
+      'Expected one MsgId in Document/BkToCstmrStmt/GrpHdr',
+    ],
+    [['camt.053.001.08', 'camt.052.001.08'], 'Expected a camt.053 message, got camt.052.001.08'],
+  ])('%j', ([search, replace], message) => {
+    expect(() => parse(VERSION_08.replace(search, replace))).toThrowError(new Error(message))
+  })
+
+  it('in the XML', () => {
+    expect(() => parse(VERSION_08.replace('</Ntry>', '</Entry>'))).toThrowError(
+      'Expected </Ntry>, got </Entry> on line 51, column 7'
+    )
+  })
+})
+
+describe('checks the summary', () => {
+  let summary = (totals: string) =>
+    VERSION_08.replace('<Ntry>', `<TxsSummry>${totals}</TxsSummry><Ntry>`)
+
+  it('accepts a summary that matches the entries', () => {
+    let message = parse(
+      summary(
+        '<TtlNtries><NbOfNtries>1</NbOfNtries><Sum>12.50</Sum><TtlNetNtry><Amt>12.5</Amt><CdtDbtInd>DBIT</CdtDbtInd></TtlNetNtry></TtlNtries><TtlDbtNtries><NbOfNtries>1</NbOfNtries><Sum>12.50</Sum></TtlDbtNtries>'
+      )
+    )
+    expect(message.statements[0].summary?.total).toEqual({
+      count: 1,
+      sum: 12500,
+      net: { amount: 12500, credit_debit: 'DBIT' },
+    })
+  })
+
+  it.each([
+    [
+      '<TtlNtries><NbOfNtries>2</NbOfNtries></TtlNtries>',
+      'Expected 1 entries, got 2 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtries/NbOfNtries',
+    ],
+    [
+      '<TtlNtries><Sum>12.51</Sum></TtlNtries>',
+      'Expected a sum of 12.500, got 12.510 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtries/Sum',
+    ],
+    [
+      '<TtlNtries><TtlNetNtry><Amt>12.50</Amt><CdtDbtInd>CRDT</CdtDbtInd></TtlNetNtry></TtlNtries>',
+      'Expected a net amount of -12.500, got 12.500 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtries',
+    ],
+    [
+      '<TtlCdtNtries><NbOfNtries>1</NbOfNtries></TtlCdtNtries>',
+      'Expected 0 entries, got 1 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlCdtNtries/NbOfNtries',
+    ],
+  ])('%s', (totals, message) => {
+    expect(() => parse(summary(totals))).toThrowError(new Error(message))
+  })
+})
