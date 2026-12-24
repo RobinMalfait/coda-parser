@@ -1,0 +1,135 @@
+{
+  "__CLASS__": "Genkgo\\Camt\\DTO\\Message",
+  "getEntries": [
+    {
+      "__CLASS__": "Genkgo\\Camt\\DTO\\Entry",
+      "getAccountServicerReference": null,
+      "getAdditionalInfo": "",
+      "getAmount": {
+        "__CLASS__": "Money\\Money",
+        "getAmount": "885",
+        "getCurrency": {
+          "__CLASS__": "Money\\Currency",
+          "getCode": "EUR"
+        }
+      },
+      "getBankTransactionCode": {
+        "__CLASS__": "Genkgo\\Camt\\DTO\\BankTransactionCode",
+        "getDomain": null,
+        "getProprietary": {
+          "__CLASS__": "Genkgo\\Camt\\DTO\\ProprietaryBankTransactionCode",
+          "getCode": "544",
+          "getIssuer": ""
+        }
+      },
+      "getBatchPaymentId": null,
+      "getBookingDate": {
+        "__CLASS__": "DateTimeImmutable",
+        "0": "2014-12-31T00:00:00+00:00"
+      },
+      "getCharges": null,
+      "getCreditDebitIndicator": "CRDT",
+      "getIndex": 0,
+      "getRecord": {
+        "__CLASS__": "Genkgo\\Camt\\Camt053\\DTO\\Statement",
+        "getAccount": {
+          "__CLASS__": "Genkgo\\Camt\\DTO\\IbanAccount",
+          "getIban": {
+            "__CLASS__": "Genkgo\\Camt\\Iban",
+            "getIban": "CH2801234000123456789"
+          },
+          "getIdentification": "CH2801234000123456789",
+          "getName": "Account Owner Name"
+        },
+        "getAdditionalInformation": null,
+        "getBalances": [
+          {
+            "__CLASS__": "Genkgo\\Camt\\DTO\\Balance",
+            "getAmount": {
+              "__CLASS__": "Money\\Money",
+              "getAmount": "-2700",
+              "getCurrency": {
+                "__CLASS__": "Money\\Currency",
+                "getCode": "JPY"
+              }
+            },
+            "getDate": {
+              "__CLASS__": "DateTimeImmutable",
+              "0": "2014-12-31T00:00:00+00:00"
+            },
+            "getType": "closing_available"
+          }
+        ],
+        "getCopyDuplicateIndicator": null,
+        "getCreatedOn": {
+          "__CLASS__": "DateTimeImmutable",
+          "0": "2015-03-10T18:43:50+00:00"
+        },
+        "getElectronicSequenceNumber": null,
+        "getEntries": ["__RECURSIVITY__"],
+        "getFromDate": null,
+        "getId": "253EURCH2801234000123456789",
+        "getLegalSequenceNumber": null,
+        "getPagination": null,
+        "getToDate": null
+      },
+      "getReference": null,
+      "getReversalIndicator": false,
+      "getStatus": "BOOK",
+      "getTransactionDetail": {
+        "__CLASS__": "Genkgo\\Camt\\DTO\\EntryTransactionDetail",
+        "getAdditionalTransactionInformation": null,
+        "getAmount": null,
+        "getAmountDetails": null,
+        "getBankTransactionCode": {
+          "__CLASS__": "Genkgo\\Camt\\DTO\\BankTransactionCode",
+          "getDomain": null,
+          "getProprietary": null
+        },
+        "getCharges": null,
+        "getCreditDebitIndicator": "CRDT",
+        "getReference": null,
+        "getRelatedAgent": null,
+        "getRelatedAgents": [],
+        "getRelatedDates": null,
+        "getRelatedParties": [
+          {
+            "__CLASS__": "Genkgo\\Camt\\DTO\\RelatedParty",
+            "getAccount": {
+              "__CLASS__": "Genkgo\\Camt\\DTO\\IbanAccount",
+              "getIban": {
+                "__CLASS__": "Genkgo\\Camt\\Iban",
+                "getIban": "CH2801234000123456789"
+              },
+              "getIdentification": "CH2801234000123456789",
+              "getName": "Creditor Account Name"
+            },
+            "getRelatedPartyType": {
+              "__CLASS__": "Genkgo\\Camt\\DTO\\Creditor",
+              "getAddress": null,
+              "getIdentification": null,
+              "getName": "Company Name"
+            }
+          }
+        ],
+        "getRelatedParty": "__RECURSIVITY__",
+        "getRemittanceInformation": null,
+        "getReturnInformation": null
+      },
+      "getTransactionDetails": ["__RECURSIVITY__"],
+      "getValueDate": null
+    }
+  ],
+  "getGroupHeader": {
+    "__CLASS__": "Genkgo\\Camt\\DTO\\GroupHeader",
+    "getAdditionalInformation": null,
+    "getCreatedOn": {
+      "__CLASS__": "DateTimeImmutable",
+      "0": "2015-03-10T18:43:50+00:00"
+    },
+    "getMessageId": "CAMT053RIB000000000001",
+    "getMessageRecipient": null,
+    "getPagination": null
+  },
+  "getRecords": ["__RECURSIVITY__"]
+}

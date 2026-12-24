@@ -4,9 +4,20 @@
   "private": true,
   "description": "Parse ISO 20022 CAMT bank statements",
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "test": "vitest run",
     "tdd": "vitest watch",
+    "bench": "node src/index.bench.ts",
+    "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --minify && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"
   },
   "author": "Robin Malfait",
@@ -19,6 +30,7 @@
   "devDependencies": {
     "fast-check": "^5.0.1",
     "mitata": "^1.0.34",
-    "saxes": "^6.0.0"
+    "saxes": "^6.0.0",
+    "xmllint-wasm": "^5.3.0"
   }
 }

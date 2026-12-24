@@ -1,14 +1,59 @@
 # CAMT parser
 
-Not usable yet. This package will parse ISO 20022 bank statements, starting with CAMT.053 end-of-day statements.
+Not released yet. This package parses ISO 20022 bank-to-customer statements, camt.053, into the
+fields their specification has.
 
-It has to read the `camt.053.001.02` messages that Belgian banks send according to the [Febelfin guidelines](https://febelfin.be/nl/publicaties/2023/febelfin-standaarden-voor-online-bankieren), as well as `camt.053.001.08` and later versions that banks in other countries use.
+```ts
+import { parse } from '@robinmalfait/camt-parser'
+
+let message = parse(xml)
+message.version // 'camt.053.001.02'
+message.statements[0].entries[0].amount // { value: 8850, currency: 'EUR' }
+```
+
+It reads `camt.053.001.02`, which Belgian banks send according to the
+[Febelfin guidelines](https://febelfin.be/nl/publicaties/2023/febelfin-standaarden-voor-online-bankieren),
+as well as `camt.053.001.08` and the versions in between. Elements are read by their name, with or
+without a namespace or a prefix. Amounts are whole numbers in thousandths, and a statement whose
+summary doesn't match its entries throws.
+
+The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!DOCTYPE>`.
 
 ## Resources
 
-- `resources/xml-1.0-fifth-edition.html`: [Extensible Markup Language (XML) 1.0 (Fifth Edition)](https://www.w3.org/TR/xml/),
+Copies in `resources/`, kept where their terms allow it:
+
+- `camt.053.001.02.xsd` and `camt.053.001.08.xsd`: the ISO 20022 schemas
+- `ISO20022_MDRPart2_BankToCustomerCashManagement_2018_2019_v1_0.pdf`: the ISO 20022 Message
+  Definition Report that defines camt.053.001.08
+- `xml-1.0-fifth-edition.html`: [Extensible Markup Language (XML) 1.0 (Fifth Edition)](https://www.w3.org/TR/xml/),
   © W3C, copied under the [W3C Document License](https://www.w3.org/copyright/document-license/)
-- `resources/xml-names-1.0-third-edition.html`: [Namespaces in XML 1.0 (Third Edition)](https://www.w3.org/TR/xml-names/),
+- `xml-names-1.0-third-edition.html`: [Namespaces in XML 1.0 (Third Edition)](https://www.w3.org/TR/xml-names/),
   under the same license
+
+The ISO 20022 material may be reproduced freely, but these copies aren't the official source. The
+sole source of up-to-date ISO 20022 message standards is <https://www.iso20022.org/>.
+
+Specifications that may not be redistributed, or are too large to keep here:
+
+- [Febelfin standards for online banking](https://febelfin.be/en/publications/2023/febelfin-banking-standards-for-online-banking):
+  "XML message for statements (CAMT053) - version 2.1", the Belgian subset of camt.053.001.02.
+  Febelfin doesn't allow copies without its written consent.
+- [ISO 20022 message archive](https://www.iso20022.org/catalogue-messages/iso-20022-messages-archive):
+  the Message Definition Report of Payments Maintenance 2009, which defines camt.053.001.02
+- [ISO 20022 external code sets](https://www.iso20022.org/catalogue/additional-content-messages/external-code-sets):
+  the Bank Transaction Codes in `BkTxCd/Domn` and the other external codes
+- [DFÜ-Abkommen Anlage 3](https://www.ebics.de/de/datenformate): the German rules for camt.053.001.08,
+  in chapter 7, © Die Deutsche Kreditwirtschaft
+- [Swiss Payment Standards, camt.052/053/054](https://www.six-group.com/dam/download/banking-services/standardization/sps/ig-cash-management-sps-2026-en.pdf),
+  © SIX
+- [Dutch implementation guide for camt.053](https://www.betaalvereniging.nl/en/knowledge-base/standards-in-payments/sepa-implementation-guidelines),
+  © Betaalvereniging Nederland
+
+Test data:
+
+- `src/samples/genkgo/`: the camt.053 samples of [genkgo/camt](https://github.com/genkgo/camt)
+  (MIT), with what that parser reads from them
+- `src/samples/febelfin.xml`: the examples of the Febelfin guideline as one statement
 - `src/samples/w3c.json`: the cases of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/)
   ([xmlts20130923.tar.gz](https://www.w3.org/XML/Test/xmlts20130923.tar.gz)) that `scripts/w3c.ts` picks
