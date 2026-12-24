@@ -143,6 +143,10 @@ pnpm --filter @robinmalfait/coda-parser publish
 git tag @robinmalfait/coda-parser@x.y.z
 ```
 
+A package can only be published after the packages it depends on. Every parser depends on
+`bank-statement-core`, which is still private and unpublished, so `publish` fails with
+`ERR_PNPM_PRIVATE_WORKSPACE_DEPENDENCY`, also for `coda-parser`, until core is published first.
+
 `publish` runs the package's `prepublishOnly`: the type check, the tests and the build. Only
 `coda-parser` has one so far, so add it to a package before its first release. The tags so far are
 `v1.0.0` and `v1.0.1`, from before the monorepo, when `coda-parser` was the only package.

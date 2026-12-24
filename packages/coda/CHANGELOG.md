@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Throw when a transaction code or the account structure isn't a number, instead of reading a blank account structure as a Belgian account number
 - Count blank lines at the start of a file in the line numbers of errors
 - Quote only the record identification of an unexpected record in its error, not the whole record
+- Errors quote at most 40 characters of a value, such as one that doesn't fit in `stringify`
 - Throw when a detail isn't preceded by its total outside a separate application, instead of returning a movement that isn't part of the totals and balances as a transaction
 - Throw when the next code of a movement or information record doesn't match the parts that follow it
 - Throw when an information record's detail number doesn't go up, instead of only when it repeats the previous one

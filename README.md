@@ -36,7 +36,8 @@ format, the accounts and how many statements and transactions there are. It take
 `--preset`, `--account` and `--currency` too, see [`scripts/inspect.ts`](./scripts/inspect.ts).
 
 Each package has its own version, and its own changelog once it's released. Packages are released
-on their own:
+on their own, after the packages they depend on. Every parser depends on
+`@robinmalfait/bank-statement-core`, which isn't published yet, so it has to be published first:
 
 ```sh
 pnpm --filter @robinmalfait/coda-parser publish

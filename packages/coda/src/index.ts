@@ -2,7 +2,7 @@
 // - NL: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/80b1b846f1-1764229574/standard-coda-nl_-2025.pdf
 // - EN: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/5d601609cd-1754302976/standard-coda-2.7-en.pdf
 
-import { isoDate } from '@robinmalfait/bank-statement-core'
+import { isoDate, quote } from '@robinmalfait/bank-statement-core'
 
 type Line = { line: string; lineNumber: number }
 
@@ -130,7 +130,7 @@ function parseStatement(records: Line[]) {
       let expected = i < position ? '1' : '0'
       if (line[125] !== expected) {
         throw new Error(
-          `Expected the next code to be ${expected}, got "${line[125]}" on line ${lineNumber}`
+          `Expected the next code to be ${expected}, got ${quote(line[125])} on line ${lineNumber}`
         )
       }
     }
@@ -393,7 +393,7 @@ function parseHeader(line: string) {
     ['version code', line[127], '2'],
   ]) {
     if (actual !== expected)
-      throw new Error(`Expected the ${zone} to be ${expected}, got "${actual}"`)
+      throw new Error(`Expected the ${zone} to be ${expected}, got ${quote(actual)}`)
   }
 
   let stream = new StringStream(line)
@@ -811,7 +811,7 @@ function parseMultipleFileCode(code: string) {
     case '2':
       return 2 as const
     default:
-      throw new Error(`Unknown multiple file code: "${code}"`)
+      throw new Error(`Unknown multiple file code: ${quote(code)}`)
   }
 }
 
@@ -1938,7 +1938,7 @@ function parseCommunicationMovement(line: string, type: string) {
 }
 
 function parseDigits(input: string) {
-  if (!isDigits(input)) throw new Error(`Expected a number, got "${input}"`)
+  if (!isDigits(input)) throw new Error(`Expected a number, got ${quote(input)}`)
   return input
 }
 
@@ -1962,7 +1962,7 @@ function parseSignedAmount(digits: string, sign: string) {
       return 0 - parseNumber(digits)
     }
     default: {
-      throw new Error(`Unknown sign: "${sign}"`)
+      throw new Error(`Unknown sign: ${quote(sign)}`)
     }
   }
 }
@@ -1990,13 +1990,13 @@ function parseDate(input: string) {
     time > 'T23:59' ||
     time.slice(4) > '59'
   ) {
-    throw new Error(`Expected a date, got "${input}"`)
+    throw new Error(`Expected a date, got ${quote(input)}`)
   }
 
   try {
     return isoDate(Number(year), Number(month), Number(day)) + time
   } catch (error) {
-    throw new Error(`Expected a date, got "${input}"`, { cause: error })
+    throw new Error(`Expected a date, got ${quote(input)}`, { cause: error })
   }
 }
 
@@ -2596,10 +2596,10 @@ function writeTransactionCode(code: Movement['transaction_code']) {
 
 function writeText(value: string, length: number) {
   if (value.length > length) {
-    throw new Error(`Expected at most ${length} characters, got ${value.length}: "${value}"`)
+    throw new Error(`Expected at most ${length} characters, got ${value.length}: ${quote(value)}`)
   }
   if (value.includes('\r') || value.includes('\n')) {
-    throw new Error(`Expected a single line, got: ${JSON.stringify(value)}`)
+    throw new Error(`Expected a single line, got: ${quote(value)}`)
   }
   return value.padEnd(length)
 }
@@ -2632,7 +2632,7 @@ function writeDate(date: string | null, length: 6 | 8 | 10) {
   let [hour = '', minute = ''] = time.split(':')
   let zone = `${day}${month}${length === 8 ? year : year.slice(-2)}${hour}${minute}`
   if (zone.length > length || parseDate(zone) !== date) {
-    throw new Error(`Expected a date, got "${date}"`)
+    throw new Error(`Expected a date, got ${quote(date)}`)
   }
   return zone.padEnd(length)
 }
