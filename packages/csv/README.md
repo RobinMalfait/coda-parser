@@ -1,9 +1,9 @@
 # CSV parser
 
-Not published yet. Reads the CSV exports of bank statements.
+Not published yet. Reads the CSV exports of bank statements, with the columns given or guessed.
 
 ```ts
-import { parse } from '@robinmalfait/csv-parser'
+import { guess, parse } from '@robinmalfait/csv-parser'
 
 let { transactions } = parse(bytes, {
   delimiter: ';',
@@ -49,6 +49,24 @@ column and the line, such as `Expected a date like DD/MM/YYYY, got "30/02/2026" 
 
 With `{ credit, debit }`, each row fills one of the two. A debit is money that went out, whether
 it's written with a minus or without.
+
+## Guessing the columns
+
+`guess` works out the options of a file without a preset: the delimiter, the header, the decimal
+mark, the date format and which column holds what. It reads the column names in Dutch, French,
+English and German, and checks them against the values in the first 200 rows. A column whose name
+it doesn't know gets a role from its values: dates, amounts, currency codes, or the longest text as
+the description.
+
+```ts
+let { options, assumed } = guess(bytes)
+let { transactions } = parse(bytes, options)
+```
+
+`assumed` lists the settings no value settled, such as `'date'` when no day is above 12, or
+`'decimal'` when every amount is a whole number or has 3 decimals, like `1.500`. They're the Belgian
+defaults then, DMY and a decimal comma, and an app should let the user confirm them. Files without a
+header aren't supported.
 
 ## Specification
 

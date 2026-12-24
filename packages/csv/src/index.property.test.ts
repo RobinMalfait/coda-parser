@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, it } from 'vitest'
-import { decode, parse, type DateFormat, type Options } from '.'
+import { decode, guess, parse, type Columns, type DateFormat, type Options } from '.'
 
 // Writes a file the way RFC 4180 describes it, independent of the reader: a field that holds the
 // delimiter, a quote or a line break is quoted, and a quote inside it doubled. Other fields are
@@ -201,6 +201,171 @@ it('reads valid UTF-8 as UTF-8, and anything else as Windows-1252', () => {
   )
 })
 
+// The names banks give their columns, from the exports of Belgian banks and a few others
+let NAMES = {
+  booking_date: ['Datum', 'Boekingsdatum', 'Uitvoeringsdatum', 'Date', 'Buchungstag'],
+  value_date: ['Valutadatum', 'Date valeur', 'Value date', 'Wertstellung'],
+  amount: ['Bedrag', 'Montant', 'Amount', 'Betrag'],
+  pair: [
+    ['credit', 'debet'],
+    ['Crédit', 'Débit'],
+    ['Money in', 'Money out'],
+    ['Haben', 'Soll'],
+  ],
+  currency: ['Munt', 'Devies', 'Devise', 'Currency', 'Währung'],
+  balance: ['Saldo', 'Solde', 'Balance', 'Kontostand'],
+  counterparty_name: [
+    'Naam tegenpartij',
+    'Naam van de tegenpartij',
+    'Contrepartie',
+    'CounterpartyName',
+    'Empfänger',
+  ],
+  counterparty_account: [
+    'Rekening tegenpartij',
+    'Compte contrepartie',
+    'CounterpartyAccount',
+    'Gegenkonto',
+  ],
+  communication: ['Mededeling', 'Vrije mededeling', 'Communication', 'Bericht', 'Verwendungszweck'],
+  description: ['Omschrijving', 'Description', 'Libellé', 'Details'],
+}
+
+let words = fc
+  .array(fc.stringMatching(/^[A-Z][a-z]{2,8}$/), { minLength: 1, maxLength: 4 })
+  .map((words) => words.join(' '))
+let iban = fc.stringMatching(/^BE\d{14}$/)
+
+it('guesses the columns that were written, whatever their order and language', () => {
+  fc.assert(
+    fc.property(
+      fc.record({
+        delimiter,
+        decimal: fc.constantFrom<',' | '.'>(',', '.'),
+        date: dateFormat,
+        names: fc.record({
+          booking_date: fc.constantFrom(...NAMES.booking_date),
+          value_date: fc.option(fc.constantFrom(...NAMES.value_date)),
+          amount: fc.oneof(fc.constantFrom(...NAMES.amount), fc.constantFrom(...NAMES.pair)),
+          currency: fc.option(fc.constantFrom(...NAMES.currency)),
+          balance: fc.option(fc.constantFrom(...NAMES.balance)),
+          counterparty_name: fc.option(fc.constantFrom(...NAMES.counterparty_name)),
+          counterparty_account: fc.option(fc.constantFrom(...NAMES.counterparty_account)),
+          communication: fc.option(fc.constantFrom(...NAMES.communication)),
+          description: fc.option(fc.constantFrom(...NAMES.description)),
+        }),
+        order: fc.array(fc.nat(), { minLength: 12, maxLength: 12 }),
+      }),
+      fc.array(
+        fc.record({
+          booking: date,
+          value: date,
+          // Cents, written with 2 decimals, so the decimal mark shows
+          amount: fc.integer({ min: -(10 ** 9), max: 10 ** 9 }).map((cents) => cents * 10),
+          balance: fc.integer({ min: -(10 ** 9), max: 10 ** 9 }).map((cents) => cents * 10),
+          currency: fc.constantFrom('EUR', 'USD'),
+          counterparty_name: words,
+          counterparty_account: iban,
+          communication: words,
+          description: words,
+        }),
+        { minLength: 1, maxLength: 10 }
+      ),
+      (layout, transactions) => {
+        // A day after the 12th settles the order of the day and the month
+        transactions[0].booking = { year: 2026, month: 1, day: 13, iso: '2026-01-13' }
+        transactions[0].value = { year: 2026, month: 1, day: 14, iso: '2026-01-14' }
+
+        let { names } = layout
+        let columns: [string, (transaction: (typeof transactions)[number]) => string][] = []
+        let money = (thousandths: number) => formatAmount(thousandths, layout.decimal, '', false)
+        columns.push([names.booking_date, (row) => formatDate(row.booking, layout.date, true)])
+        if (names.value_date) {
+          columns.push([names.value_date, (row) => formatDate(row.value, layout.date, true)])
+        }
+        if (typeof names.amount === 'string') {
+          columns.push([names.amount, (row) => money(row.amount)])
+        } else {
+          let [credit, debit] = names.amount
+          columns.push([credit, (row) => (row.amount >= 0 ? money(row.amount) : '')])
+          columns.push([debit, (row) => (row.amount < 0 ? money(row.amount) : '')])
+        }
+        for (let role of [
+          'currency',
+          'counterparty_name',
+          'counterparty_account',
+          'communication',
+          'description',
+        ] as const) {
+          let name = names[role]
+          if (name) columns.push([name, (row) => row[role]])
+        }
+        if (names.balance) columns.push([names.balance, (row) => money(row.balance)])
+
+        // Shuffled by the generated order
+        let shuffled = columns
+          .map((column, i) => ({ column, key: layout.order[i] }))
+          .sort((a, b) => a.key - b.key)
+          .map(({ column }) => column)
+
+        let text = write(
+          [
+            shuffled.map(([name]) => name),
+            ...transactions.map((row) => shuffled.map(([, cell]) => cell(row))),
+          ],
+          layout.delimiter,
+          [false],
+          '\r\n'
+        )
+
+        let guessed = guess(text)
+
+        let expected: Columns = {
+          booking_date: names.booking_date,
+          amount:
+            typeof names.amount === 'string'
+              ? names.amount
+              : { credit: names.amount[0], debit: names.amount[1] },
+        }
+        for (let role of [
+          'value_date',
+          'currency',
+          'balance',
+          'counterparty_name',
+          'counterparty_account',
+          'communication',
+          'description',
+        ] as const) {
+          let name = names[role]
+          if (name) expected[role] = name
+        }
+        // Without a column named like one, the longest text describes the transaction
+        if (!names.description) {
+          delete guessed.options.columns.description
+        }
+
+        expect(guessed).toEqual({
+          options: {
+            delimiter: layout.delimiter,
+            decimal: layout.decimal,
+            date: layout.date,
+            columns: expected,
+          },
+          assumed: [],
+        })
+
+        let table = parse(text, guessed.options)
+        expect(table.transactions.map((row) => row.amount)).toEqual(
+          transactions.map((row) => row.amount)
+        )
+        expect(table.transactions.map((row) => row.booking_date)).toEqual(
+          transactions.map((row) => row.booking.iso)
+        )
+      }
+    )
+  )
+})
+
 let options: Options = {
   delimiter: ';',
   decimal: ',',
@@ -242,6 +407,7 @@ it('either parses random input or throws an error that says what it expected', (
     fc.property(fc.array(cell, { maxLength: 40 }), (cells) => {
       let text = cells.join('')
       expectOwnError(() => parse(text, options))
+      expectOwnError(() => guess(text))
     })
   )
 })
@@ -255,6 +421,7 @@ it('either parses a valid file with one character changed or throws an error tha
       (at, replacement) => {
         let text = valid.slice(0, at) + replacement + valid.slice(at + 1)
         expectOwnError(() => parse(text, options))
+        expectOwnError(() => guess(text))
       }
     )
   )

@@ -58,13 +58,13 @@ export type Row = { line: number; cells: string[] }
 // - Lines end with CRLF, or with LF as most tools write them.
 //
 // `line` is the 1-based line a row starts on, since a quoted field can span several lines.
-export function readRows(text: string, delimiter: Delimiter): Row[] {
+export function readRows(text: string, delimiter: Delimiter, limit = Infinity): Row[] {
   let rows: Row[] = []
   let separator = delimiter.charCodeAt(0)
   let line = 1
   let i = 0
 
-  while (i < text.length) {
+  while (i < text.length && rows.length < limit) {
     let start = line
     let cells: string[] = []
 
