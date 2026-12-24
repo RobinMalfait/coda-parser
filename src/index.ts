@@ -201,21 +201,18 @@ export function parse(coda: string) {
     for (let i = 0; i < result.free_communications.length; i++) {
       let communication = result.free_communications[i]
 
-      while (communication.link_code === '1') {
+      // The link code is also set when a different free communication is following, only the ones with
+      // the same sequence number belong together.
+      while (
+        communication.link_code === '1' &&
+        result.free_communications[i + 1]?.sequence === communication.sequence
+      ) {
         i += 1
+        drop.push(result.free_communications[i])
 
-        if (result.free_communications[i]) {
-          drop.push(result.free_communications[i])
-
-          Object.assign(communication, result.free_communications[i], {
-            text: communication.text + result.free_communications[i].text,
-          })
-        }
-
-        // File might be corrupt, expected a next free communication record but none was found
-        else {
-          break
-        }
+        Object.assign(communication, result.free_communications[i], {
+          text: communication.text + result.free_communications[i].text,
+        })
       }
 
       // All other free communication records (if any) are merged with the current one, time to
@@ -260,13 +257,13 @@ export function parse(coda: string) {
 
   // Move information records to the correct movement record
   {
-    let drop = []
+    // An information record can belong to multiple movements, but should only be dropped once
+    let drop = new Set<(typeof result.information)[number]>()
     for (let i = 0; i < result.information.length; i++) {
       let information = result.information[i]
 
       for (let movement of result.movements) {
         if (
-          // @ts-expect-error TypeScript doesn't like this
           movement.sequence === information.sequence &&
           // @ts-expect-error TypeScript doesn't like this
           movement.reference_number === information.reference_number
@@ -275,13 +272,13 @@ export function parse(coda: string) {
           movement.information = movement.information ?? []
           // @ts-expect-error TypeScript doesn't like this
           movement.information.push(information)
-          drop.push(information)
+          drop.add(information)
         }
       }
     }
 
     // These information records were merged, remove them from the result
-    for (let record of drop.splice(0)) {
+    for (let record of drop) {
       result.information.splice(result.information.indexOf(record), 1)
     }
   }
@@ -380,11 +377,12 @@ function parseOldBalance(line: string) {
     //
     // (12 pos. + 3 decimals)
     balance:
-      Number(line.slice(43, 58)) *
-      match(line[42], {
-        [Sign.Credit]: 1,
-        [Sign.Debit]: -1,
-      }),
+      (Number(line.slice(43, 58)) *
+        match(line[42], {
+          [Sign.Credit]: 1,
+          [Sign.Debit]: -1,
+        })) /
+      1_000,
 
     // Old balance date (DDMMYY)
     //
@@ -560,7 +558,7 @@ function parseMovement22(line: string) {
     article_code: line[1],
 
     // Continuous sequence number
-    sequence_number: line.slice(2, 6),
+    sequence: line.slice(2, 6),
 
     // Detail number
     detail_sequence: line.slice(6, 10),
@@ -638,7 +636,7 @@ function parseMovement23(line: string) {
     },
 
     // Communication (ctd.)
-    communication: line.slice(82, 115),
+    communication: line.slice(82, 125),
 
     // Next code: always 0
     next_code: line[125],
@@ -841,7 +839,7 @@ function parseFreeCommunication(line: string) {
     detail_sequence: line.slice(6, 10),
 
     // Text of the free communication
-    text: line.slice(32, 112).trim(),
+    text: line.slice(32, 112),
 
     // Link code with the next data record:
     //
@@ -1407,7 +1405,7 @@ function parseTransactionCode(input: string) {
         '000': 'Net amount',
         '001': 'Interest received',
         '002': 'Interest paid',
-        '003': 'Credit commision',
+        '003': 'Credit commission',
         '004': 'Postage',
         '005': 'Renting of letterbox',
         '006': 'Various fees/commissions',
@@ -1472,7 +1470,7 @@ function parseTransactionCode(input: string) {
         '100': 'Gross amount',
         '200': 'Overall documentary credit charges',
         '201': 'Advice notice commission',
-        '202': ['Advising commission', 'Additional advising commission'],
+        '202': ['Advising commission', 'Additional advising commission'].join('\n'),
         '203': [
           'Confirmation fee',
           'Additional confirmation fee',
@@ -1493,7 +1491,7 @@ function parseTransactionCode(input: string) {
         '208': 'Commitment fee deferred payment',
         '209': 'Transfer commission',
         '210': 'Commitment fee',
-        '211': ['Credit arrangement fee', 'Additional credit arrangement fee'],
+        '211': ['Credit arrangement fee', 'Additional credit arrangement fee'].join('\n'),
         '212': 'Warehousing fee',
         '213': 'Financing fee',
         '214': 'Issue commission (delivery order)',
@@ -1695,7 +1693,7 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             number: Number(stream.take(8 + 4).trim()) / 10_000,
 
             // Currency of issue (ISO currency code)
-            currency: Number(stream.take(3).trim()),
+            currency: stream.take(3).trim(),
 
             // Number of security per transaction unit
             //
@@ -1731,7 +1729,7 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             country_stock_exchange_market: stream.take(30).trim(),
 
             // Date of purchase/sale (DDMMMYYYY)
-            purchase_sale_date: parseDate(stream.take(8).trim()),
+            purchase_sale_date: parseOptionalDate(stream.take(8).trim()),
 
             // Nature of the transaction (e.g.: capital redemption)
             nature: stream.take(24).trim(),
@@ -1798,7 +1796,9 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             // Type of amount (1 = dividend; 2 = interest)
             type: match(stream.take(1).trim(), {
               '1': 'dividend',
-              '0': 'interest',
+              '2': 'interest',
+
+              [__]: '<Unknown>',
             }),
 
             // Foreign tax rate (in the currency of payment)
@@ -1811,7 +1811,7 @@ function parseCommunicationDetail(line: string, type: 'structured' | 'unstructur
             coupon_number: stream.take(6).trim(),
 
             // Date (DDMMYY)
-            date: parseDate(stream.take(6).trim()),
+            date: parseOptionalDate(stream.take(6).trim()),
 
             // Exchange rate
             exchange_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
@@ -1857,7 +1857,8 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             type: structuredType,
             type_description:
               'Payment with a structured format communication applying the ISO standard 11649: Structured creditor reference to remittance information',
-            value: stream.take(21).trim(),
+            // RF + 2 check digits + max. 21 characters
+            value: stream.take(2 + 2 + 21).trim(),
           }
 
         // Credit transfer or cash payment with structured format communication
@@ -1956,8 +1957,8 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
 
             // Period from ... to ... (DDMMYYDDMMYY)
             period: {
-              from: parseDate(stream.take(6).trim()),
-              to: parseDate(stream.take(6).trim()),
+              from: parseOptionalDate(stream.take(6).trim()),
+              to: parseOptionalDate(stream.take(6).trim()),
             },
           }
 
@@ -1997,7 +1998,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
               sequence_number: stream.take(6).trim(),
 
               // Date of first transaction (DDMMYY)
-              date: parseDate(stream.take(6).trim()),
+              date: parseOptionalDate(stream.take(6).trim()),
             },
 
             last_transaction: {
@@ -2005,7 +2006,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
               sequence_number: stream.take(6).trim(),
 
               // Date of last transaction (DDMMYY)
-              date: parseDate(stream.take(6).trim()),
+              date: parseOptionalDate(stream.take(6).trim()),
             },
 
             // Transaction type
@@ -2063,6 +2064,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // 2 = Maestro
             // 3 = Private
             // 5 = TINA
+            // 9 = Other
             card_scheme: Number(stream.take(1).trim()),
             get card_scheme_description() {
               return match(this.card_scheme, {
@@ -2070,6 +2072,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
                 2: 'Maestro',
                 3: 'Private',
                 5: 'TINA',
+                9: 'Other',
 
                 [__]: '<Unknown>',
               })
@@ -2081,7 +2084,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // Sequence number of transaction
             sequence_number: Number(stream.take(6).trim()),
 
-            date: parseDate(
+            date: parseOptionalDate(
               stream
                 .take(
                   6 + // Date of transaction (DDMMYY)
@@ -2172,7 +2175,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             },
 
             // Unit price
-            unit_price: Number(stream.take(2 + 3).trim()) / 100,
+            unit_price: Number(stream.take(2 + 3).trim()) / 1_000,
           }
 
         // POS credit - individual transaction
@@ -2210,7 +2213,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // Sequence number of transaction
             sequence_number: Number(stream.take(6).trim()),
 
-            date: parseDate(
+            date: parseOptionalDate(
               stream
                 .take(
                   6 + // Date of transaction (DDMMYY)
@@ -2278,7 +2281,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             // Sequence number of transaction
             sequence_number: Number(stream.take(6).trim()),
 
-            payment_day: parseDate(
+            payment_day: parseOptionalDate(
               stream
                 .take(
                   6 + // Payment day (DDMMYY)
@@ -2286,6 +2289,9 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
                 )
                 .trim()
             ),
+
+            // Validation date (DDMMYY)
+            validation_date: parseOptionalDate(stream.take(6).trim()),
 
             // Sequence number of validation
             sequence_number_validation: Number(stream.take(6).trim()),
@@ -2322,13 +2328,13 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             amount: Number(stream.take(12 + 3).trim()) / 1_000,
 
             // Maturity date of the bill (DDMMYY)
-            maturity_date: parseDate(stream.take(6).trim()),
+            maturity_date: parseOptionalDate(stream.take(6).trim()),
 
             // Conventional Maturity date (Conventional maturity for periodic discounts)
-            conventional_maturity_date: parseDate(stream.take(6).trim()),
+            conventional_maturity_date: parseOptionalDate(stream.take(6).trim()),
 
             // Date of issue of the bill (DDMMYY)
-            issue_date: parseDate(stream.take(6).trim()),
+            issue_date: parseOptionalDate(stream.take(6).trim()),
 
             // Company number (0 + company number)
             company_number: stream.take(1 + 10).trim(),
@@ -2368,7 +2374,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             number: stream.take(13).trim(),
 
             // Maturity date of the bill (DDMMYY)
-            maturity_date: parseDate(stream.take(6).trim()),
+            maturity_date: parseOptionalDate(stream.take(6).trim()),
           }
 
         // Fees and commissions
@@ -2378,10 +2384,10 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             type_description: 'Fees and commissions',
 
             // Starting date (DDMMYY)
-            starting_date: parseDate(stream.take(6).trim()),
+            starting_date: parseOptionalDate(stream.take(6).trim()),
 
             // Maturity date (DDMMYY) if guarantee without fixed term: 999999
-            maturity_date: parseDate(stream.take(6).trim()),
+            maturity_date: parseOptionalDate(stream.take(6).trim()),
 
             // Basic amount
             basic_amount: Number(stream.take(12 + 3).trim()) / 1_000,
@@ -2440,7 +2446,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             identification_number: stream.take(15).trim(),
 
             // Date
-            date: parseDate(stream.take(6).trim()),
+            date: parseOptionalDate(stream.take(6).trim()),
           }
 
         // Credit
@@ -2468,10 +2474,10 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             currency: stream.take(3).trim(),
 
             // Starting date (DDMMYY)
-            start_date: parseDate(stream.take(6).trim()),
+            start_date: parseOptionalDate(stream.take(6).trim()),
 
             // End date (DDMMYY)
-            end_date: parseDate(stream.take(6).trim()),
+            end_date: parseOptionalDate(stream.take(6).trim()),
 
             // Nominal interest rate or rate of charge
             nominal_interest_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
@@ -2496,10 +2502,10 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             equivalent_currency_account: Number(stream.take(12 + 3).trim()) / 1_000,
 
             // Starting date (DDMMYY)
-            start_date: parseDate(stream.take(6).trim()),
+            start_date: parseOptionalDate(stream.take(6).trim()),
 
             // End date (DDMMYY)
-            end_date: parseDate(stream.take(6).trim()),
+            end_date: parseOptionalDate(stream.take(6).trim()),
 
             // Interest rate
             interest_rate: Number(stream.take(4 + 8).trim()) / 100_000_000,
@@ -2521,7 +2527,7 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
             type_description: 'European direct debit (SEPA)',
 
             // Settlement date (DDMMYY)
-            settlement_date: parseDate(stream.take(6).trim()),
+            settlement_date: parseOptionalDate(stream.take(6).trim()),
 
             // Type direct debit
             //
@@ -2623,6 +2629,12 @@ function parseCommunicationMovement(line: string, type: 'structured' | 'unstruct
   }
 }
 
+// Date zones in structured communications can be unused, in which case they are blank or contain
+// zeros. A guarantee without fixed term uses `999999` as its maturity date.
+function parseOptionalDate(input: string) {
+  return /^(0*|9*)$/.test(input) ? null : parseDate(input)
+}
+
 // Date formats:
 function parseDate(input: string) {
   let stream = new StringStream(input)
@@ -2654,7 +2666,10 @@ function parseDate(input: string) {
       let hour = stream.take(2)
       let minute = stream.take(2)
 
-      return new Date(`${year}-${month}-${day} ${hour}:${minute}:00`)
+      // Explicitly in UTC, because the date-only formats above are parsed as UTC as well
+      return new Date(
+        `${(new Date().getFullYear() / 100) | 0}${year}-${month}-${day}T${hour}:${minute}:00Z`
+      )
     }
 
     default:
