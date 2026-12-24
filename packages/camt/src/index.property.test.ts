@@ -97,6 +97,15 @@ let amount = fc
 
 let creditDebit = fc.constantFrom('CRDT' as const, 'DBIT' as const)
 
+// CashAvailabilityDate1Choice: a number of days, Max15PlusSignedNumericText, or a date
+let availabilityDate = fc.oneof(
+  fc.tuple(fc.constantFrom('', '+'), fc.nat({ max: 999 })).map(([sign, days]) => ({
+    xml: value('NbOfDays', `${sign}${days}`),
+    value: { type: 'days', days },
+  })),
+  date.map((date) => ({ xml: value('ActlDt', date), value: { type: 'date', date } }))
+)
+
 let dateChoice = fc.oneof(
   date.map((date) => ({ xml: value('Dt', date), value: { type: 'date', date } })),
   dateTime.map((date_time) => ({
@@ -284,6 +293,7 @@ function transaction(version: Version) {
               }
             : null,
           additional_information: input.additional_information,
+          unread: [],
         },
       }
     })
@@ -399,6 +409,7 @@ function entry(version: Version) {
             ),
           })),
           additional_information: input.additional_information,
+          unread: [],
         },
       }
     })
@@ -418,7 +429,13 @@ function statement(version: Version) {
       account: iban,
       currency: optional(currency),
       balances: fc.array(
-        fc.tuple(fc.constantFrom(...BALANCE_TYPES), amount, creditDebit, dateChoice),
+        fc.tuple(
+          fc.constantFrom(...BALANCE_TYPES),
+          amount,
+          creditDebit,
+          dateChoice,
+          fc.array(fc.tuple(availabilityDate, amount, creditDebit), { maxLength: 2 })
+        ),
         { minLength: 1, maxLength: 3 }
       ),
       summary: fc.boolean(),
@@ -452,13 +469,21 @@ function statement(version: Version) {
             el('Id', value('IBAN', input.account)),
             input.currency === null ? null : value('Ccy', input.currency)
           ),
-          ...input.balances.map(([type, amount, creditDebit, date]) =>
+          ...input.balances.map(([type, amount, creditDebit, date, availability]) =>
             el(
               'Bal',
               el('Tp', el('CdOrPrtry', value('Cd', type))),
               value('Amt', amount.xml, ` Ccy="${amount.value.currency}"`),
               value('CdtDbtInd', creditDebit),
-              el('Dt', date.xml)
+              el('Dt', date.xml),
+              ...availability.map(([date, amount, creditDebit]) =>
+                el(
+                  'Avlbty',
+                  el('Dt', date.xml),
+                  value('Amt', amount.xml, ` Ccy="${amount.value.currency}"`),
+                  value('CdtDbtInd', creditDebit)
+                )
+              )
             )
           ),
           input.summary
@@ -510,12 +535,17 @@ function statement(version: Version) {
             id: { type: 'iban', iban: input.account },
             currency: input.currency,
           }),
-          balances: input.balances.map(([type, amount, credit_debit, date]) => ({
+          balances: input.balances.map(([type, amount, credit_debit, date, availability]) => ({
             type: { code: { type: 'code', value: type }, sub_type: null },
             credit_lines: [],
             amount: amount.value,
             credit_debit,
             date: date.value,
+            availability: availability.map(([date, amount, credit_debit]) => ({
+              date: date.value,
+              amount: amount.value,
+              credit_debit,
+            })),
           })),
           summary: input.summary
             ? expect.objectContaining({
@@ -530,6 +560,8 @@ function statement(version: Version) {
             : null,
           entries: input.entries.map((entry) => expect.objectContaining(entry.value)),
           additional_information: input.additional_information,
+          // Everything the generators write is read
+          unread: [],
         },
       }
     })
@@ -560,6 +592,8 @@ function message(version: Version) {
           additional_information: null,
         },
         statements: input.statements.map((statement) => expect.objectContaining(statement.value)),
+        supplementary_data: [],
+        unread: [],
       },
     }))
 }
@@ -814,6 +848,47 @@ it('maps the booked entries of every statement to transactions', async () => {
         expect(toStatements(parse(message.xml))).toEqual(expected)
       }
     )
+  )
+})
+
+// Every `unread` list in a result, without looking inside the elements they keep
+function unreadPaths(value: unknown, paths: string[] = []) {
+  if (Array.isArray(value)) {
+    for (let item of value) unreadPaths(item, paths)
+  } else if (typeof value === 'object' && value !== null && !('kind' in value)) {
+    for (let [key, item] of Object.entries(value)) {
+      if (key === 'unread') paths.push(...(item as { path: string }[]).map(({ path }) => path))
+      else unreadPaths(item, paths)
+    }
+  }
+  return paths
+}
+
+it('keeps an element it doesn’t know in exactly one unread list', async () => {
+  await fc.assert(
+    fc.property(messages, fc.nat(), (input, index) => {
+      // After the start or end tag of any element inside BkToCstmrStmt
+      let start = input.xml.indexOf('<BkToCstmrStmt>') + '<BkToCstmrStmt>'.length
+      let end = input.xml.indexOf('</BkToCstmrStmt>')
+      let tags = [...input.xml.slice(start, end).matchAll(/>/g)].map(
+        (match) => start + match.index + 1
+      )
+      let position = tags[index % tags.length]
+      let extra =
+        input.xml.slice(0, position) + '<Extra><Inner>1</Inner></Extra>' + input.xml.slice(position)
+
+      let message
+      try {
+        message = parse(extra)
+      } catch (error) {
+        // Inside an element that only holds text, or a choice that then has two children
+        expect((error as Error).message).toMatch(/ in Document(\/[A-Za-z0-9[\]]+)*$/)
+        return
+      }
+      let paths = unreadPaths(message)
+      expect(paths).toHaveLength(1)
+      expect(paths[0]).toMatch(/^Document\/BkToCstmrStmt(\/[A-Za-z0-9]+(\[\d+\])?)*\/Extra$/)
+    })
   )
 })
 

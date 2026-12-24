@@ -35,12 +35,25 @@ export type Party =
 
 const MESSAGE_PREFIX = 'urn:iso:std:iso:20022:tech:xsd:'
 
+/** An element no reader looked at, kept whole, with the path to it */
+export type Unread = { path: string; element: Element }
+export type { Element } from './xml.ts'
+
 // The element and the path to it, for errors such as `Expected an amount, got "12,50" in
 // Document/BkToCstmrStmt/Stmt[1]/Ntry[14]/Amt`
 type Node = { element: Element; path: string }
 
 export function parse(xml: string) {
-  let root = parseXml(xml)
+  try {
+    return readMessage(parseXml(xml))
+  } finally {
+    // So the elements of this file can be garbage collected
+    visited.clear()
+    kept.clear()
+  }
+}
+
+function readMessage(root: Element) {
   let document: Node = { element: root, path: root.name }
   if (root.name !== 'Document') throw new Error(`Expected a Document, got ${root.name}`)
 
@@ -62,6 +75,9 @@ export function parse(xml: string) {
     version,
     group_header: required(message, 'GrpHdr', readGroupHeader),
     statements,
+    // Version 08 and later
+    supplementary_data: all(message, 'SplmtryData', readSupplementaryData),
+    unread: unread(document),
   }
 }
 
@@ -102,6 +118,7 @@ function readStatement(node: Node) {
     summary: optional(node, 'TxsSummry', readSummary),
     entries: all(node, 'Ntry', readEntry),
     additional_information: optional(node, 'AddtlStmtInf', text),
+    unread: unread(node),
   }
 
   if (statement.balances.length === 0) throw new Error(`Expected a Bal in ${node.path}`)
@@ -261,6 +278,7 @@ function readBalance(node: Node) {
     amount: required(node, 'Amt', amount),
     credit_debit: required(node, 'CdtDbtInd', creditDebit),
     date: required(node, 'Dt', dateOrDateTime),
+    availability: all(node, 'Avlbty', readAvailability),
   }
 }
 
@@ -364,6 +382,7 @@ function readEntry(node: Node) {
     booking_date: optional(node, 'BookgDt', dateOrDateTime),
     value_date: optional(node, 'ValDt', dateOrDateTime),
     account_servicer_reference: optional(node, 'AcctSvcrRef', text),
+    availability: all(node, 'Avlbty', readAvailability),
     bank_transaction_code: required(node, 'BkTxCd', readBankTransactionCode),
     commission_waiver: optional(node, 'ComssnWvrInd', boolean),
     additional_information_indicator: optional(node, 'AddtlInfInd', (node) => ({
@@ -372,12 +391,16 @@ function readEntry(node: Node) {
     })),
     amount_details: optional(node, 'AmtDtls', readAmountDetails),
     charges: readCharges(node),
+    technical_input_channel: optional(node, 'TechInptChanl', code),
     interest: readInterest(node),
+    // Version 03 and later
+    card_transaction: optional(node, 'CardTx', readCardEntry),
     details: all(node, 'NtryDtls', (node) => ({
       batch: optional(node, 'Btch', readBatch),
       transactions: all(node, 'TxDtls', readTransactionDetails),
     })),
     additional_information: optional(node, 'AddtlNtryInf', text),
+    unread: unread(node),
   }
 }
 
@@ -477,6 +500,7 @@ function readTransactionDetails(node: Node) {
       unstructured: all(node, 'Ustrd', text),
       structured: all(node, 'Strd', readStructuredRemittance),
     })),
+    related_remittance_information: all(node, 'RltdRmtInf', readRemittanceLocation),
     related_dates: optional(node, 'RltdDts', (node) => ({
       acceptance: optional(node, 'AccptncDtTm', dateTime),
       trade_activity_contractual_settlement: optional(node, 'TradActvtyCtrctlSttlmDt', date),
@@ -493,7 +517,18 @@ function readTransactionDetails(node: Node) {
       reason: optional(node, 'Rsn', code),
       additional_information: all(node, 'AddtlInf', text),
     })),
+    // Version 08 and later
+    cash_deposits: all(node, 'CshDpst', (node) => ({
+      note_denomination: required(node, 'NoteDnmtn', amount),
+      number_of_notes: required(node, 'NbOfNotes', digits),
+      amount: required(node, 'Amt', amount),
+    })),
+    // Version 03 and later
+    card_transaction: optional(node, 'CardTx', readCardTransaction),
     additional_information: optional(node, 'AddtlTxInf', text),
+    // Version 08 and later
+    supplementary_data: all(node, 'SplmtryData', readSupplementaryData),
+    unread: unread(node),
   }
 }
 
@@ -656,7 +691,174 @@ function readTax(node: Node) {
   }
 }
 
+// CashBalanceAvailability2 up to version 07, CashAvailability1 from version 08 on
+function readAvailability(node: Node) {
+  return {
+    date: required(node, 'Dt', (node) => {
+      let days = optional(node, 'NbOfDays', signedDigits)
+      let actual = optional(node, 'ActlDt', date)
+      if (days !== null && actual === null) return { type: 'days' as const, days }
+      if (actual !== null && days === null) return { type: 'date' as const, date: actual }
+      throw new Error(`Expected either a NbOfDays or an ActlDt in ${node.path}`)
+    }),
+    amount: required(node, 'Amt', amount),
+    credit_debit: required(node, 'CdtDbtInd', creditDebit),
+  }
+}
+
+// RemittanceLocation2 up to version 07, with one location in its own elements, and
+// RemittanceLocation7 from version 08 on, with any number of RmtLctnDtls
+function readRemittanceLocation(node: Node) {
+  let method = (node: Node) =>
+    oneOf(node, ['FAXI', 'EDIC', 'URID', 'EMAL', 'POST', 'SMSM'] as const)
+  let postal = (node: Node) => ({
+    name: required(node, 'Nm', text),
+    address: required(node, 'Adr', readPostalAddress),
+  })
+
+  let locations: {
+    method: ReturnType<typeof method> | null
+    electronic_address: string | null
+    postal_address: ReturnType<typeof postal> | null
+  }[] = all(node, 'RmtLctnDtls', (node) => ({
+    method: required(node, 'Mtd', method),
+    electronic_address: optional(node, 'ElctrncAdr', text),
+    postal_address: optional(node, 'PstlAdr', postal),
+  }))
+
+  let location = {
+    method: optional(node, 'RmtLctnMtd', method),
+    electronic_address: optional(node, 'RmtLctnElctrncAdr', text),
+    postal_address: optional(node, 'RmtLctnPstlAdr', postal),
+  }
+  if (location.method || location.electronic_address || location.postal_address) {
+    locations.push(location)
+  }
+
+  return { id: optional(node, 'RmtId', text), locations }
+}
+
+// SupplementaryData1: its envelope may hold anything, so it stays an element
+function readSupplementaryData(node: Node) {
+  let envelope = required(node, 'Envlp', (node) => node.element)
+  kept.add(envelope)
+  return { place_and_name: optional(node, 'PlcAndNm', text), envelope }
+}
+
+// CardEntry1 and later, in an entry
+function readCardEntry(node: Node) {
+  return {
+    card: optional(node, 'Card', readPaymentCard),
+    point_of_interaction: optional(node, 'POI', readPointOfInteraction),
+    aggregated_entry: optional(node, 'AggtdNtry', readCardAggregated),
+    // Version 04 and later
+    prepaid_account: optional(node, 'PrePdAcct', readAccount),
+  }
+}
+
+// CardTransaction1 and later, in the transaction details
+function readCardTransaction(node: Node) {
+  return {
+    card: optional(node, 'Card', readPaymentCard),
+    point_of_interaction: optional(node, 'POI', readPointOfInteraction),
+    transaction: optional(node, 'Tx', (node) => {
+      let aggregated = optional(node, 'Aggtd', readCardAggregated)
+      let individual = optional(node, 'Indv', (node) => ({
+        type: 'individual' as const,
+        additional_service: optional(node, 'AddtlSvc', text),
+        transaction_category: optional(node, 'TxCtgy', text),
+        sale_reconciliation_id: optional(node, 'SaleRcncltnId', text),
+        sale_reference_number: optional(node, 'SaleRefNb', text),
+        re_presentment_reason: optional(node, 'RePresntmntRsn', text),
+        sequence_number: optional(node, 'SeqNb', text),
+        transaction_id: optional(node, 'TxId', (node) => ({
+          date_time: required(node, 'TxDtTm', dateTime),
+          reference: required(node, 'TxRef', text),
+        })),
+        validation_date: optional(node, 'VldtnDt', date),
+        validation_sequence_number: optional(node, 'VldtnSeqNb', text),
+      }))
+      if (aggregated && !individual) return aggregated
+      if (individual && !aggregated) return individual
+      throw new Error(`Expected either an Aggtd or an Indv in ${node.path}`)
+    }),
+    // Version 04 and later
+    prepaid_account: optional(node, 'PrePdAcct', readAccount),
+  }
+}
+
+// PaymentCard4 and earlier. The track data and the security code stay unread.
+function readPaymentCard(node: Node) {
+  return {
+    plain: optional(node, 'PlainCardData', (node) => ({
+      pan: required(node, 'PAN', digits),
+      sequence_number: optional(node, 'CardSeqNb', digits),
+      effective: optional(node, 'FctvDt', yearMonth),
+      expiry: required(node, 'XpryDt', yearMonth),
+      service_code: optional(node, 'SvcCd', digits),
+    })),
+    country: optional(node, 'CardCtryCd', digits),
+    brand: optional(node, 'CardBrnd', (node) => ({
+      id: required(node, 'Id', text),
+      scheme: optional(node, 'SchmeNm', text),
+      issuer: optional(node, 'Issr', text),
+    })),
+    additional_data: optional(node, 'AddtlCardData', text),
+  }
+}
+
+// PointOfInteraction1. Its capabilities and components stay unread.
+function readPointOfInteraction(node: Node) {
+  return {
+    id: required(node, 'Id', (node) => ({
+      id: required(node, 'Id', text),
+      type: optional(node, 'Tp', text),
+      issuer: optional(node, 'Issr', text),
+      short_name: optional(node, 'ShrtNm', text),
+    })),
+    system_name: optional(node, 'SysNm', text),
+    group_id: optional(node, 'GrpId', text),
+  }
+}
+
+// CardAggregated1 and later
+function readCardAggregated(node: Node) {
+  return {
+    type: 'aggregated' as const,
+    additional_service: optional(node, 'AddtlSvc', text),
+    transaction_category: optional(node, 'TxCtgy', text),
+    sale_reconciliation_id: optional(node, 'SaleRcncltnId', text),
+    sequence_number_range: optional(node, 'SeqNbRg', (node) => ({
+      first: optional(node, 'FrstTx', text),
+      last: optional(node, 'LastTx', text),
+    })),
+    // DateOrDateTimePeriod1Choice
+    transaction_dates: optional(node, 'TxDtRg', (node) => {
+      let dates = optional(node, 'Dt', (node) => ({
+        type: 'date' as const,
+        from: required(node, 'FrDt', date),
+        to: required(node, 'ToDt', date),
+      }))
+      let times = optional(node, 'DtTm', (node) => ({
+        type: 'date_time' as const,
+        from: required(node, 'FrDtTm', dateTime),
+        to: required(node, 'ToDtTm', dateTime),
+      }))
+      if (dates && !times) return dates
+      if (times && !dates) return times
+      throw new Error(`Expected either a Dt or a DtTm in ${node.path}`)
+    }),
+  }
+}
+
 // Reading elements
+
+// The elements a reader looked at, and the elements the result keeps whole: those of a record with
+// its own `unread`, and supplementary data. Anything else ends up in the `unread` of its record, so
+// an element no reader knows isn't lost. A `Set` is faster than a `WeakSet` here, and `parse` clears
+// them when it's done.
+let visited = new Set<Element>()
+let kept = new Set<Element>()
 
 function child(node: Node, name: string): Node | null {
   let found: Element | null = null
@@ -665,6 +867,7 @@ function child(node: Node, name: string): Node | null {
     if (found) throw new Error(`Expected one ${name} in ${node.path}`)
     found = child
   }
+  if (found) visited.add(found)
   return found && { element: found, path: `${node.path}/${name}` }
 }
 
@@ -683,9 +886,55 @@ function all<T>(node: Node, name: string, read: (node: Node) => T): T[] {
   let result: T[] = []
   for (let child of node.element.nodes) {
     if (child.kind !== 'element' || child.name !== name) continue
+    visited.add(child)
     result.push(read({ element: child, path: `${node.path}/${name}[${result.length + 1}]` }))
   }
   return result
+}
+
+// The elements in a record that no reader looked at, without those of the records inside it. Call
+// it after reading the record.
+function unread(node: Node) {
+  let result: Unread[] = []
+  // The elements from the record down to the one being looked at
+  let stack = [node.element]
+
+  let walk = (element: Element) => {
+    for (let child of element.nodes) {
+      if (child.kind !== 'element' || kept.has(child)) continue
+      if (visited.has(child)) {
+        stack.push(child)
+        walk(child)
+        stack.pop()
+      } else {
+        stack.push(child)
+        result.push({ path: pathOf(node.path, stack), element: child })
+        stack.pop()
+      }
+    }
+  }
+
+  walk(node.element)
+  kept.add(node.element)
+  return result
+}
+
+// The path of the last element of the stack, with the position among the elements of the same name
+// when there are several, e.g. `Bal[2]`
+function pathOf(start: string, stack: Element[]) {
+  let path = start
+  for (let i = 1; i < stack.length; i++) {
+    let element = stack[i]
+    let index = 0
+    let count = 0
+    for (let sibling of stack[i - 1].nodes) {
+      if (sibling.kind !== 'element' || sibling.name !== element.name) continue
+      count += 1
+      if (sibling === element) index = count
+    }
+    path += `/${element.name}${count > 1 ? `[${index}]` : ''}`
+  }
+  return path
 }
 
 // Reading values
@@ -734,6 +983,31 @@ function digits(node: Node) {
   let found = value(node)
   if (!isDigits(found, 0, found.length)) {
     throw new Error(`Expected a number, got "${found}" in ${node.path}`)
+  }
+  return found
+}
+
+// Max15PlusSignedNumericText: an optional `+` and at most 15 digits
+function signedDigits(node: Node) {
+  let found = value(node)
+  let start = found.charCodeAt(0) === PLUS ? 1 : 0
+  if (!isDigits(found, start, found.length) || found.length - start > 15) {
+    throw new Error(`Expected a number of days, got "${found}" in ${node.path}`)
+  }
+  return Number(found.slice(start))
+}
+
+// ISOYearMonth: an `xs:gYearMonth`, `YYYY-MM`
+function yearMonth(node: Node) {
+  let found = value(node)
+  if (
+    found.length !== 7 ||
+    !isDigits(found, 0, 4) ||
+    found.charCodeAt(4) !== DASH ||
+    !isNumber(found, 5, 2, 12) ||
+    found.slice(5) === '00'
+  ) {
+    throw new Error(`Expected a year and month, got "${found}" in ${node.path}`)
   }
   return found
 }

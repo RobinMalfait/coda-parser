@@ -438,6 +438,220 @@ it('reads the elements that changed in version 08', () => {
   })
 })
 
+// A statement of version 08 with the elements Febelfin and genkgo's samples don't have: availability,
+// the technical input channel, card transactions, related remittance information, cash deposits,
+// supplementary data, and a securities account and point of interaction capabilities, which stay
+// unread. It validates against the XSD.
+let EXTRAS = `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08">
+  <BkToCstmrStmt>
+    <GrpHdr>
+      <MsgId>MSG-1</MsgId>
+      <CreDtTm>2026-12-24T10:30:00+01:00</CreDtTm>
+    </GrpHdr>
+    <Stmt>
+      <Id>STMT-1</Id>
+      <Acct><Id><IBAN>BE68539007547034</IBAN></Id></Acct>
+      <Bal>
+        <Tp><CdOrPrtry><Cd>CLAV</Cd></CdOrPrtry></Tp>
+        <Amt Ccy="EUR">100.00</Amt>
+        <CdtDbtInd>CRDT</CdtDbtInd>
+        <Dt><Dt>2026-12-24</Dt></Dt>
+        <Avlbty>
+          <Dt><NbOfDays>+1</NbOfDays></Dt>
+          <Amt Ccy="EUR">40.00</Amt>
+          <CdtDbtInd>CRDT</CdtDbtInd>
+        </Avlbty>
+        <Avlbty>
+          <Dt><ActlDt>2026-12-28</ActlDt></Dt>
+          <Amt Ccy="EUR">60.00</Amt>
+          <CdtDbtInd>CRDT</CdtDbtInd>
+        </Avlbty>
+      </Bal>
+      <Ntry>
+        <Amt Ccy="EUR">12.50</Amt>
+        <CdtDbtInd>DBIT</CdtDbtInd>
+        <Sts><Cd>BOOK</Cd></Sts>
+        <BkTxCd><Domn><Cd>PMNT</Cd><Fmly><Cd>CCRD</Cd><SubFmlyCd>POSD</SubFmlyCd></Fmly></Domn></BkTxCd>
+        <TechInptChanl><Cd>CARD</Cd></TechInptChanl>
+        <CardTx>
+          <Card>
+            <PlainCardData><PAN>5555444433331111</PAN><XpryDt>2028-09</XpryDt></PlainCardData>
+            <CardCtryCd>056</CardCtryCd>
+            <CardBrnd><Id>MASTERCARD</Id></CardBrnd>
+          </Card>
+          <POI>
+            <Id><Id>TERMINAL-7</Id><ShrtNm>Bakery</ShrtNm></Id>
+            <Cpblties><PrtLineWidth>40</PrtLineWidth></Cpblties>
+          </POI>
+          <AggtdNtry>
+            <SeqNbRg><FrstTx>1</FrstTx><LastTx>3</LastTx></SeqNbRg>
+            <TxDtRg><Dt><FrDt>2026-12-23</FrDt><ToDt>2026-12-24</ToDt></Dt></TxDtRg>
+          </AggtdNtry>
+        </CardTx>
+        <NtryDtls>
+          <TxDtls>
+            <Amt Ccy="EUR">12.50</Amt>
+            <CdtDbtInd>DBIT</CdtDbtInd>
+            <RltdRmtInf>
+              <RmtId>REMITTANCE-1</RmtId>
+              <RmtLctnDtls><Mtd>EMAL</Mtd><ElctrncAdr>invoices@example.com</ElctrncAdr></RmtLctnDtls>
+              <RmtLctnDtls>
+                <Mtd>POST</Mtd>
+                <PstlAdr><Nm>Bakery</Nm><Adr><TwnNm>Gent</TwnNm><Ctry>BE</Ctry></Adr></PstlAdr>
+              </RmtLctnDtls>
+            </RltdRmtInf>
+            <SfkpgAcct><Id>SECURITIES-1</Id></SfkpgAcct>
+            <CshDpst>
+              <NoteDnmtn Ccy="EUR">5.00</NoteDnmtn>
+              <NbOfNotes>2</NbOfNotes>
+              <Amt Ccy="EUR">10.00</Amt>
+            </CshDpst>
+            <CardTx>
+              <Tx>
+                <Indv>
+                  <SaleRefNb>SALE-9</SaleRefNb>
+                  <TxId><TxDtTm>2026-12-24T09:00:00</TxDtTm><TxRef>TX-9</TxRef></TxId>
+                </Indv>
+              </Tx>
+            </CardTx>
+            <SplmtryData>
+              <PlcAndNm>/Document/Extra</PlcAndNm>
+              <Envlp><Extra xmlns="urn:example">Kept as it is</Extra></Envlp>
+            </SplmtryData>
+          </TxDtls>
+        </NtryDtls>
+      </Ntry>
+    </Stmt>
+    <SplmtryData>
+      <Envlp><Note xmlns="urn:example">For the whole message</Note></Envlp>
+    </SplmtryData>
+  </BkToCstmrStmt>
+</Document>`
+
+describe('reads the elements other samples leave out', () => {
+  let message = parse(EXTRAS)
+  let [statement] = message.statements
+  let [entry] = statement.entries
+  let [transaction] = entry.details[0].transactions
+
+  it('reads the availability of a balance', () => {
+    expect(statement.balances[0].availability).toEqual([
+      {
+        date: { type: 'days', days: 1 },
+        amount: { value: 40000, currency: 'EUR' },
+        credit_debit: 'CRDT',
+      },
+      {
+        date: { type: 'date', date: '2026-12-28' },
+        amount: { value: 60000, currency: 'EUR' },
+        credit_debit: 'CRDT',
+      },
+    ])
+  })
+
+  it('reads a card entry', () => {
+    expect(entry.technical_input_channel).toEqual({ type: 'code', value: 'CARD' })
+    expect(entry.card_transaction).toMatchObject({
+      card: {
+        plain: { pan: '5555444433331111', expiry: '2028-09', effective: null },
+        country: '056',
+        brand: { id: 'MASTERCARD', scheme: null, issuer: null },
+      },
+      point_of_interaction: { id: { id: 'TERMINAL-7', short_name: 'Bakery' } },
+      aggregated_entry: {
+        type: 'aggregated',
+        sequence_number_range: { first: '1', last: '3' },
+        transaction_dates: { type: 'date', from: '2026-12-23', to: '2026-12-24' },
+      },
+    })
+    expect(transaction.card_transaction?.transaction).toMatchObject({
+      type: 'individual',
+      sale_reference_number: 'SALE-9',
+      transaction_id: { date_time: '2026-12-24T09:00:00', reference: 'TX-9' },
+    })
+  })
+
+  it('reads where the remittance information is', () => {
+    expect(transaction.related_remittance_information).toMatchObject([
+      {
+        id: 'REMITTANCE-1',
+        locations: [
+          { method: 'EMAL', electronic_address: 'invoices@example.com', postal_address: null },
+          {
+            method: 'POST',
+            electronic_address: null,
+            postal_address: { name: 'Bakery', address: { town_name: 'Gent', country: 'BE' } },
+          },
+        ],
+      },
+    ])
+  })
+
+  it('reads version 02 remittance locations as one location', () => {
+    let v02 = parse(
+      sample('febelfin.xml').replace(
+        '<RmtInf>',
+        '<RltdRmtInf><RmtId>R-1</RmtId><RmtLctnMtd>URID</RmtLctnMtd><RmtLctnElctrncAdr>https://example.com/r1</RmtLctnElctrncAdr></RltdRmtInf><RmtInf>'
+      )
+    )
+    expect(
+      v02.statements[0].entries[0].details[0].transactions[0].related_remittance_information
+    ).toEqual([
+      {
+        id: 'R-1',
+        locations: [
+          { method: 'URID', electronic_address: 'https://example.com/r1', postal_address: null },
+        ],
+      },
+    ])
+  })
+
+  it('reads cash deposits', () => {
+    expect(transaction.cash_deposits).toEqual([
+      {
+        note_denomination: { value: 5000, currency: 'EUR' },
+        number_of_notes: '2',
+        amount: { value: 10000, currency: 'EUR' },
+      },
+    ])
+  })
+
+  // Its envelope may hold any XML, so it stays an element
+  it('keeps supplementary data as it is', () => {
+    expect(transaction.supplementary_data).toMatchObject([
+      {
+        place_and_name: '/Document/Extra',
+        envelope: {
+          kind: 'element',
+          name: 'Envlp',
+          nodes: [{ name: 'Extra', namespace: 'urn:example' }],
+        },
+      },
+    ])
+    expect(message.supplementary_data).toMatchObject([
+      { place_and_name: null, envelope: { nodes: [{ name: 'Note' }] } },
+    ])
+  })
+
+  it('keeps the elements it skips in the record they are in', () => {
+    expect(message.unread).toEqual([])
+    expect(statement.unread).toEqual([])
+    expect(entry.unread).toMatchObject([
+      {
+        path: 'Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/CardTx/POI/Cpblties',
+        element: { name: 'Cpblties', nodes: [{ name: 'PrtLineWidth' }] },
+      },
+    ])
+    expect(transaction.unread).toMatchObject([
+      {
+        path: 'Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/NtryDtls[1]/TxDtls[1]/SfkpgAcct',
+        element: { name: 'SfkpgAcct' },
+      },
+    ])
+  })
+})
+
 it('reads a statement the same with a prefix or without a namespace', () => {
   let prefixed = VERSION_08.replace(/<(\/?)([A-Za-z]+)/g, '<$1camt:$2').replace(
     'xmlns="',
