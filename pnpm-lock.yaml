@@ -241,6 +241,10 @@ importers:
         version: link:../mt940
 
   packages/camt:
+    dependencies:
+      '@robinmalfait/bank-statement-core':
+        specifier: workspace:^
+        version: link:../core
     devDependencies:
       fast-check:
         specifier: ^5.0.1
