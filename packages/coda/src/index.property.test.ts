@@ -352,7 +352,8 @@ let statement = fc
         17: `${lines.filter((line) => /^[1238]/.test(line)).length}`.padStart(6, '0'),
         23: `${total('1')}`.padStart(15, '0'),
         38: `${total('0')}`.padStart(15, '0'),
-        128: '2',
+        // Another file is following, which most files write even when none is
+        128: '1',
       })
     )
 
@@ -394,6 +395,7 @@ let statement = fc
         },
         movements: expectedMovements,
         free_communications: input.messages.map((text) => ({ text })),
+        trailer: { multiple_file_code: 1 },
       },
     }
   })

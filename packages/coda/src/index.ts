@@ -67,7 +67,19 @@ export function parse(coda: string) {
     })
   }
 
-  return statements.map((records) => parseStatement(records))
+  let result = statements.map((records) => parseStatement(records))
+
+  // A trailer that says it's the last file can't be followed by another one. The other way around
+  // can't be checked: most files with a single statement end with code 1 as well.
+  for (let i = 0; i < result.length - 1; i++) {
+    if (result[i].trailer.multiple_file_code === 2) {
+      throw new Error(
+        `Expected the end of the file after the last file, got a header record on line ${statements[i + 1][0].lineNumber}`
+      )
+    }
+  }
+
+  return result
 }
 
 function parseStatement(records: Line[]) {
@@ -86,6 +98,9 @@ function parseStatement(records: Line[]) {
 
   let previousOrder = -1
 
+  // The first line of a detail that isn't preceded by its total
+  let detailWithoutTotal: number | null = null
+
   // Movements and information records are split in multiple parts. Part 1 is always present, parts 2
   // and 3 are optional but directly follow the previous part.
   let position = 0
@@ -103,6 +118,24 @@ function parseStatement(records: Line[]) {
     }
 
     return line
+  }
+
+  function takeParts(part2: string, part3: string) {
+    let start = position
+    let parts = [takePart(part2), takePart(part3)] as const
+
+    // Next code (see 5.5): 1 when part 2 or 3 of the same record follows, 0 on the last part
+    for (let i = start; i <= position; i++) {
+      let { line, lineNumber } = records[i]
+      let expected = i < position ? '1' : '0'
+      if (line[125] !== expected) {
+        throw new Error(
+          `Expected the next code to be ${expected}, got "${line[125]}" on line ${lineNumber}`
+        )
+      }
+    }
+
+    return parts
   }
 
   // Adds the line number to errors about the contents of a record
@@ -145,8 +178,7 @@ function parseStatement(records: Line[]) {
 
       // 2 = movement
       case '21': {
-        let part2 = takePart('22')
-        let part3 = takePart('23')
+        let [part2, part3] = takeParts('22', '23')
         current = {
           ...read(lineNumber, () => parseMovement(line, part2, part3)),
           information: [],
@@ -171,6 +203,9 @@ function parseStatement(records: Line[]) {
 
           parent.details.push(current)
         } else {
+          // Only checked at the end, because whether a detail may come without its total depends on
+          // the new balance
+          if (current.detail_sequence !== '0000') detailWithoutTotal ??= lineNumber
           movements.push(current)
         }
         previous = current
@@ -179,16 +214,21 @@ function parseStatement(records: Line[]) {
 
       // 3 = additional information about the movement that precedes it
       case '31': {
-        let part2 = takePart('32')
-        let part3 = takePart('33')
+        let [part2, part3] = takeParts('32', '33')
         let information = read(lineNumber, () => parseInformation(line, part2, part3))
         if (information.sequence !== current?.sequence) {
           throw new Error(
             `Information record on line ${lineNumber} does not belong to the previous movement`
           )
         }
-        if (current.information.at(-1)?.detail_sequence === information.detail_sequence) {
-          throw new Error(`Duplicate information record on line ${lineNumber}`)
+        // The detail number goes up with every information record. Some banks give the first one the
+        // detail number of its movement.
+        let last = current.information.at(-1) ?? current
+        if (
+          !isNext(last, information) &&
+          !(last === current && information.detail_sequence === current.detail_sequence)
+        ) {
+          throw new Error(`Duplicate or misplaced information record on line ${lineNumber}`)
         }
         current.information.push(information)
         previous = information
@@ -277,6 +317,13 @@ function parseStatement(records: Line[]) {
     // An empty file (without movements) doesn't have a new balance
     new: newBalance,
   }
+
+  // Details aren't part of the totals or the balances, so without their total they would be movements
+  // that aren't counted. Only a separate application has them, in a different file than the total.
+  if (detailWithoutTotal !== null && !isSeparateApplication({ header, balance })) {
+    throw new Error(`Expected the total of the detail on line ${detailWithoutTotal}`)
+  }
+
   let newBalanceLine = records.find(({ line }) => line[0] === '8')?.lineNumber ?? firstLine
   read(newBalanceLine, () => checkBalance({ header, balance, movements }))
 
@@ -309,16 +356,22 @@ function checkBalance({
 }: Pick<Statement, 'header' | 'balance' | 'movements'>) {
   // An empty file doesn't have a new balance
   if (balance.new === null && movements.length === 0) return
-
-  // Both balances are zero in a "separate application" (see 7.2.1), it only contains some movements
-  let isSeparateApplication = header.external_application_code !== '00000'
-  if (isSeparateApplication && balance.old.balance === 0 && balance.new?.balance === 0) return
+  if (isSeparateApplication({ header, balance })) return
 
   let { debit, credit } = calculateTotals(movements)
   let expected = balance.old.balance + credit - debit
   if (balance.new?.balance !== expected) {
     throw new Error(`Expected the new balance to be ${expected}, got ${balance.new?.balance}`)
   }
+}
+
+// Both balances are zero in a "separate application" (see 7.2.1), it only contains some movements
+function isSeparateApplication({ header, balance }: Pick<Statement, 'header' | 'balance'>) {
+  return (
+    header.external_application_code !== '00000' &&
+    balance.old.balance === 0 &&
+    balance.new?.balance === 0
+  )
 }
 
 // Sequence and detail numbers start again after 9999
@@ -746,7 +799,18 @@ function parseTrailer(line: string) {
     //
     // 1 = another file is following
     // 2 = last file
-    // multiple_file_code: line[127],
+    multiple_file_code: parseMultipleFileCode(line[127]),
+  }
+}
+
+function parseMultipleFileCode(code: string) {
+  switch (code) {
+    case '1':
+      return 1 as const
+    case '2':
+      return 2 as const
+    default:
+      throw new Error(`Unknown multiple file code: "${code}"`)
   }
 }
 

@@ -43,13 +43,23 @@ function statement(...records: string[]) {
 }
 
 it('should parse every statement in a file', () => {
-  let first = statement(`4 00010000${' '.repeat(22)}${'FIRST STATEMENT'.padEnd(95)}0`)
+  // The multiple file code of the first trailer says another file is following
+  let first = `${statement(`4 00010000${' '.repeat(22)}${'FIRST STATEMENT'.padEnd(95)}0`).slice(0, -1)}1`
   let second = statement(`4 00010000${' '.repeat(22)}${'SECOND STATEMENT'.padEnd(95)}0`)
 
   expect(parse(`${first}\n${second}`)).toMatchObject([
-    { free_communications: [{ text: 'FIRST STATEMENT' }] },
-    { free_communications: [{ text: 'SECOND STATEMENT' }] },
+    { free_communications: [{ text: 'FIRST STATEMENT' }], trailer: { multiple_file_code: 1 } },
+    { free_communications: [{ text: 'SECOND STATEMENT' }], trailer: { multiple_file_code: 2 } },
   ])
+})
+
+it('should throw when a statement follows the last file', () => {
+  let file = statement()
+
+  expect(() => parse(`${file}\n${file}`)).toThrow(
+    'Expected the end of the file after the last file, got a header record on line 5'
+  )
+  expect(() => parse(`${file.slice(0, -1)}3`)).toThrow('Unknown multiple file code: "3" on line 4')
 })
 
 it('should parse the header', () => {
@@ -138,7 +148,7 @@ it('should parse information 3.1 (#1)', () => {
       statement(
         '21000100000007500005482        0000000001767820251214004800000'.padEnd(115) +
           '25121421400 1',
-        '31000100010007500005482        004800001001BVBA.BAKKER PIET                                                                  1 0'
+        '31000100010007500005482        004800001001BVBA.BAKKER PIET                                                                  0 0'
       )
     )[0].movements[0].information
   ).toMatchInlineSnapshot(`
@@ -368,10 +378,26 @@ it('should not nest details without their total', () => {
   let detail = (detail: string) =>
     `210001${detail}${' '.repeat(21)}0000000000005000251214601500000${' '.repeat(53)}25121421400 0`
 
-  expect(parse(statement(detail('0001'), detail('0002')))[0].movements).toMatchObject([
+  let account = '001548226815 EUR0BE'.padEnd(37)
+  let file = (code: string) =>
+    statement(
+      `0000024122520105${' '.repeat(55)}09029308273 ${code}${' '.repeat(39)}2`,
+      `10155${account}${'0'.repeat(16)}241224${' '.repeat(61)}255`,
+      detail('0001'),
+      detail('0002'),
+      `8000${account}${'0'.repeat(16)}241225${' '.repeat(64)}0`
+    )
+
+  expect(parse(file('00001'))[0].movements).toMatchObject([
     { detail_sequence: '0001', details: [] },
     { detail_sequence: '0002', details: [] },
   ])
+
+  // Elsewhere they would be movements that aren't part of the totals and the balances
+  expect(() => parse(file('00000'))).toThrow('Expected the total of the detail on line 3')
+  expect(() => parse(statement(detail('0001')))).toThrow(
+    'Expected the total of the detail on line 3'
+  )
 })
 
 it('should add information to the movement that precedes it', () => {
@@ -432,6 +458,23 @@ it('should throw a helpful error when the file is corrupt', () => {
   error(header, oldBalance, movement, part2, trailer).toThrow('Record 22 on line 4 does not belong')
   error(header, oldBalance, movement, information, trailer).toThrow(
     'Information record on line 4 does not belong to the previous movement'
+  )
+})
+
+it('should throw when the next code does not match the parts that follow', () => {
+  let movement = (next: string) =>
+    `2100010000${' '.repeat(21)}0000000000000000251214001120000${' '.repeat(53)}2512142140${next} 0`
+  let part = (type: string, next: string) => `${type}00010000${' '.repeat(115)}${next} 0`
+  let error = (...records: string[]) => expect(() => parse(statement(...records)))
+
+  error(movement('1'), part('22', '0')).not.toThrow()
+  error(movement('1'), part('23', '0')).not.toThrow()
+  error(movement('1'), part('22', '1'), part('23', '0')).not.toThrow()
+  error(movement('0'), part('22', '0')).toThrow('Expected the next code to be 1, got "0" on line 3')
+  error(movement('1')).toThrow('Expected the next code to be 0, got "1" on line 3')
+  error(movement('1'), part('22', '1')).toThrow('Expected the next code to be 0, got "1" on line 4')
+  error(movement('1'), part('22', '0'), part('23', '0')).toThrow(
+    'Expected the next code to be 1, got "0" on line 4'
   )
 })
 
@@ -560,7 +603,21 @@ it('should throw when records are missing, duplicated or in the wrong order', ()
     'Duplicate or misplaced movement on line 4'
   )
   error(header, oldBalance, first, information, information, newBalance, trailer).toThrow(
-    'Duplicate information record on line 5'
+    'Duplicate or misplaced information record on line 5'
+  )
+  let informationWith = (detail: string) => information.replace('00010001', `0001${detail}`)
+  error(
+    header,
+    oldBalance,
+    first,
+    informationWith('0002'),
+    informationWith('0001'),
+    trailer
+  ).toThrow('Duplicate or misplaced information record on line 5')
+  // Some banks give the first information record the detail number of its movement
+  expect(() => parse(statement(first, informationWith('0000')))).not.toThrow()
+  error(header, oldBalance, first, information, informationWith('0001'), trailer).toThrow(
+    'Duplicate or misplaced information record on line 5'
   )
   error(header, oldBalance, newBalance, message('00010000'), message('00010000'), trailer).toThrow(
     'Duplicate or misplaced free communication on line 5'
@@ -622,7 +679,7 @@ it('should parse movement 2.1', () => {
   expect(
     parse(
       statement(
-        '21000100000001200002835        0000000001767820251214001120000112/4554/46812   813                                 25121421401 0'
+        '21000100000001200002835        0000000001767820251214001120000112/4554/46812   813                                 25121421400 0'
       )
     )[0].movements
   ).toMatchInlineSnapshot(`
@@ -697,7 +754,7 @@ it('should parse movement 2.2', () => {
       statement(
         '21000100000001200002835        0000000001767820251214001120000'.padEnd(115) +
           '25121421401 0',
-        '2200010000  ANOTHER MESSAGE                                           54875                       GEBCEEBB                   1 0'
+        '2200010000  ANOTHER MESSAGE                                           54875                       GEBCEEBB                   0 0'
       )
     )[0].movements
   ).toMatchInlineSnapshot(`
@@ -1175,6 +1232,7 @@ it('should parse the trailer', () => {
     number_of_records: 6,
     debit_amount: 9_700,
     credit_amount: 500,
+    multiple_file_code: 2,
   })
 })
 
@@ -1256,8 +1314,12 @@ it.each([
 it.each([1, 2, 3, 5, 6, 7, 8])('should stringify sample%d.cod without losing data', async (i) => {
   let contents = await readFile(new URL(`./samples/sample${i}.cod`, import.meta.url), 'utf8')
 
-  // `stringify` skips empty records, therefore the number of records can be different
-  let withoutCount = ({ trailer: { number_of_records, ...trailer }, ...statement }: Statement) => ({
+  // `stringify` skips empty records, therefore the number of records can be different. It also
+  // writes the multiple file code from where the statement is, where most files write 1.
+  let withoutCount = ({
+    trailer: { number_of_records, multiple_file_code, ...trailer },
+    ...statement
+  }: Statement) => ({
     ...statement,
     trailer,
   })
@@ -1281,6 +1343,7 @@ it('should calculate the trailer when stringifying', () => {
     number_of_records: 4,
     debit_amount: 10_000,
     credit_amount: 500,
+    multiple_file_code: 2,
   })
 })
 
