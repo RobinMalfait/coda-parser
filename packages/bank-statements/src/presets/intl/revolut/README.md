@@ -9,3 +9,5 @@ Revolut Business exports PDF, CSV, CAMT.053 (XML) and MT940 (TXT) from [Statemen
 - The file has one `{4:` … `-}` message for each currency of the account, all with the same IBAN (`LT…3250…`, `REVOLT21`).
 - Card payments have the merchant as the reference of the statement line: `:61:261029D12,50NMSCFORUM GDANSK`.
 - `:86:` consists of subfields that start with `^` and 2 digits, each on its own line: `^20` and `^21` hold the description, `^22` the original amount and rate (`/OCMT/PLN 55.00/RATE/4.40`), `^23` the card, and `^32` and `^38` the name and IBAN of the counterparty. The preset keeps them by number until a real export confirms what they mean.
+
+`toStatements` maps the statements to the shared types, with `^32` and `^38` as the name and IBAN of the counterparty. Since only the sources above say that's what they hold, the IBAN is only used when its check digits are right.

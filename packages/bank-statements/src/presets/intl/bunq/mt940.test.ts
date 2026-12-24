@@ -1,6 +1,6 @@
 import { parse as parseMT940 } from '@robinmalfait/mt940-parser'
 import { describe, expect, it } from 'vitest'
-import { parse } from './mt940.ts'
+import { parse, toStatements } from './mt940.ts'
 
 // Unverified: this follows the layout of one bunq export that was posted online, with made-up names,
 // accounts and amounts. Replace it with an anonymized export once someone shares one.
@@ -134,6 +134,12 @@ describe('bunq MT940 (unverified)', () => {
     )
   })
 
+  it('should throw on an account with wrong check digits', () => {
+    expect(() => parse(file.replace('NL86BUNQ2000000001 EUR', 'NL86BUNQ2000000002 EUR'))).toThrow(
+      'Expected an IBAN and a currency, got "NL86BUNQ2000000002 EUR" in statement 1'
+    )
+  })
+
   it('should throw on an account with a currency in lowercase', () => {
     expect(() => parse(file.replace('NL86BUNQ2000000001 EUR', 'NL86BUNQ2000000001 eur'))).toThrow(
       'Expected an IBAN and a currency, got "NL86BUNQ2000000001 eur" in statement 1'
@@ -144,5 +150,97 @@ describe('bunq MT940 (unverified)', () => {
     expect(() => parse(file.replace('/NAME/bunq/REMI/', '/NAAM/bunq/OMSCHRIJVING/'))).toThrow(
       'Expected /NAME/…/REMI/…, got "/IBAN/NL59BUNQ2000000002/NAAM/bunq/OMSCHRIJVING/bunq Payday 2025-01-07 EUR" in transaction 5 of statement 1'
     )
+  })
+
+  it('should map to the shared statements, with the counterparties and the original amounts', () => {
+    let [statement] = toStatements(parse(file))
+
+    expect(statement.account).toEqual({
+      number: 'NL86BUNQ2000000001',
+      iban: 'NL86BUNQ2000000001',
+      bic: 'BUNQNL2A',
+      currency: 'EUR',
+    })
+    expect(
+      statement.transactions.map(({ counterparty, communication, instructed_amount }) => ({
+        counterparty,
+        communication,
+        instructed_amount,
+      }))
+    ).toEqual([
+      {
+        counterparty: {
+          name: 'GOOGLE*ADS1234567890',
+          account: null,
+          address: null,
+          ultimate: null,
+        },
+        communication: { type: 'unstructured', value: 'GOOGLE*ADS1234567890 CC GOOGLE.COM, IE' },
+        instructed_amount: null,
+      },
+      {
+        counterparty: {
+          name: 'Stripe Technology Europe Ltd',
+          account: {
+            number: 'DK2489000000000001',
+            iban: 'DK2489000000000001',
+            bic: null,
+            currency: null,
+          },
+          address: null,
+          ultimate: null,
+        },
+        communication: { type: 'unstructured', value: 'Shopify B4E9I5' },
+        instructed_amount: null,
+      },
+      {
+        counterparty: {
+          name: 'J. Peeters e/o A. Janssens',
+          account: {
+            number: 'NL58ABNA0000000001',
+            iban: 'NL58ABNA0000000001',
+            bic: null,
+            currency: null,
+          },
+          address: null,
+          ultimate: null,
+        },
+        communication: { type: 'unstructured', value: '3 roses' },
+        instructed_amount: null,
+      },
+      {
+        counterparty: { name: 'Shopify* 123456789', account: null, address: null, ultimate: null },
+        communication: { type: 'unstructured', value: 'Shopify* 123456789 Dublin, IE' },
+        instructed_amount: { amount: 17980, currency: 'USD', rate: 0.98109 },
+      },
+      {
+        counterparty: {
+          name: 'bunq',
+          account: {
+            number: 'NL59BUNQ2000000002',
+            iban: 'NL59BUNQ2000000002',
+            bic: null,
+            currency: null,
+          },
+          address: null,
+          ultimate: null,
+        },
+        communication: { type: 'unstructured', value: 'bunq Payday 2025-01-07 EUR' },
+        instructed_amount: null,
+      },
+    ])
+  })
+
+  it('should keep a counterparty account with wrong check digits, without IBAN', () => {
+    let [{ transactions }] = toStatements(
+      parse(file.replace('DK2489000000000001', 'DK2489000000000002'))
+    )
+
+    expect(transactions[1].counterparty.account).toEqual({
+      number: 'DK2489000000000002',
+      iban: null,
+      bic: null,
+      currency: null,
+    })
   })
 })

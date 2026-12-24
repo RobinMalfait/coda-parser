@@ -1,13 +1,6 @@
-import { parse as parseMT940 } from '@robinmalfait/mt940-parser'
-import {
-  consistsOf,
-  isAlphanumeric,
-  isCurrency,
-  isDigit,
-  isUppercase,
-  splitDecimal,
-  update,
-} from '../../read.ts'
+import { isValidIban, normalizeIban, type Account } from '@robinmalfait/bank-statement-core'
+import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
+import { consistsOf, isAlphanumeric, isCurrency, splitDecimal, update } from '../../read.ts'
 
 export const bank = { name: 'bunq', bic: ['BUNQNL2A'] }
 
@@ -46,7 +39,7 @@ export function parse(contents: string) {
     let space = identification.indexOf(' ')
     let number = identification.slice(0, space)
     let currency = identification.slice(space + 1)
-    if (space === -1 || !isIban(number) || !isCurrency(currency)) {
+    if (space === -1 || !isValidIban(number) || !isCurrency(currency)) {
       throw new Error(`Expected an IBAN and a currency, got "${identification}" in ${where}`)
     }
 
@@ -62,15 +55,38 @@ export function parse(contents: string) {
   })
 }
 
-// The shape of an IBAN: a country code, 2 check digits and letters or digits. The check digits are
-// not checked yet.
-function isIban(value: string) {
-  return (
-    value.length > 4 &&
-    consistsOf(value.slice(0, 2), isUppercase) &&
-    consistsOf(value.slice(2, 4), isDigit) &&
-    consistsOf(value.slice(4), isAlphanumeric)
-  )
+// Fills in what bunq writes in `:86:`: the counterparty, the remittance information and the original
+// amount of a payment in another currency
+export function toStatements(statements: ReturnType<typeof parse>) {
+  // The statements are new objects that `toMT940Statements` just created, so they can be updated in
+  // place
+  return toMT940Statements(statements).map((statement) => {
+    let { number, currency } = statement.source.account
+    statement.account = { number, iban: number, bic: bank.bic[0], currency }
+
+    for (let transaction of statement.transactions) {
+      let { counterparty, remittance_information, instructed_amount } = transaction.source
+      transaction.counterparty.name = counterparty.name
+      transaction.counterparty.account =
+        counterparty.account === null ? null : toAccount(counterparty.account)
+      transaction.communication =
+        remittance_information === null
+          ? null
+          : { type: 'unstructured', value: remittance_information }
+      transaction.instructed_amount = instructed_amount && {
+        amount: instructed_amount.amount,
+        currency: instructed_amount.currency,
+        rate: instructed_amount.rate,
+      }
+    }
+    return statement
+  })
+}
+
+// The account after /IBAN/ is only an IBAN when its check digits are right
+function toAccount(number: string): Account {
+  let iban = normalizeIban(number)
+  return { number, iban: isValidIban(iban) ? iban : null, bic: null, currency: null }
 }
 
 // `:86:` has the code words /IBAN/ (only for transfers), /NAME/ and /REMI/, in that order. Names
@@ -109,7 +125,7 @@ function parseInformation(information: string | null, where: string) {
     counterparty: {
       name: name || null,
 
-      // The IBAN as bunq writes it, not checked yet
+      // The account as bunq writes it, `toStatements` checks whether it's an IBAN
       account,
     },
 

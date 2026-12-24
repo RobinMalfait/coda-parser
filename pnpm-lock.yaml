@@ -233,6 +233,9 @@ importers:
 
   packages/bank-statements:
     dependencies:
+      '@robinmalfait/bank-statement-core':
+        specifier: workspace:^
+        version: link:../core
       '@robinmalfait/csv-parser':
         specifier: workspace:^
         version: link:../csv
