@@ -56,12 +56,17 @@ let account = fc.oneof(
       value: { ...value, currency: 'EUR' },
     })),
   fc
-    .tuple(fc.constantFrom(1, 2, 3), fc.stringMatching(/^[A-Z0-9]{1,31}$/))
-    .map(([type, number]) => ({
-      type,
-      zone: `${number.padEnd(34)}USD`,
-      value: { number, currency: 'USD' },
-    }))
+    .record({ number: fc.stringMatching(/^[A-Z0-9]{1,31}$/), extension_zone: text(3) })
+    .map((value) => ({
+      type: 2,
+      zone: `${value.number.padEnd(31)}${value.extension_zone.padEnd(3)}USD`,
+      value: { ...value, currency: 'USD' },
+    })),
+  fc.tuple(fc.constantFrom(1, 3), fc.stringMatching(/^[A-Z0-9]{1,34}$/)).map(([type, number]) => ({
+    type,
+    zone: `${number.padEnd(34)}USD`,
+    value: { number, currency: 'USD' },
+  }))
 )
 
 let transaction = fc.record({

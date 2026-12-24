@@ -547,7 +547,8 @@ function parseAccount(structure: number, line: string) {
         type: 2 as const,
         type_description: 'IBAN of the Belgian account number',
         number: stream.text(31),
-        currency: stream.skip(3).text(3),
+        extension_zone: stream.text(3),
+        currency: stream.text(3),
       }
 
     // 3 = IBAN of the foreign account number
@@ -2091,6 +2092,11 @@ function stringifyStatement(statement: Omit<Statement, 'trailer'>, isLast: boole
     )
   }
 
+  // `parse` only accepts a file without a new balance when it's empty
+  if (balance.new === null && freeCommunications.length > 0) {
+    throw new Error('Expected a new balance before the free communications')
+  }
+
   checkBalance(statement)
   let { debit, credit } = calculateTotals(movements)
 
@@ -2121,7 +2127,8 @@ function stringifyStatement(statement: Omit<Statement, 'trailer'>, isLast: boole
         return (
           '4 ' +
           writeText(sequence, 4) +
-          writeNumber(Number(detail_sequence) + j, 4) +
+          // After detail 9999, the detail number starts at 0000 again
+          writeNumber((Number(detail_sequence) + j) % 10_000, 4) +
           ' '.repeat(22) +
           writeText(zone, 80) +
           ' '.repeat(15) +
@@ -2238,7 +2245,9 @@ function stringifyCommunication(communication: Communication): string {
     case 2:
     case 4:
     case 5: {
+      // `parse` reads 4 lines, so a 5th would be lost
       let lines = communication.value.split('\n')
+      if (lines.length > 4) throw new Error(`Expected at most 4 lines, got ${lines.length}`)
       return code + lines.map((line) => writeText(line, 35)).join('')
     }
 
@@ -2539,20 +2548,34 @@ function stringifyCommunication(communication: Communication): string {
 }
 
 function writeAccount(account: Statement['account']) {
-  // Only a Belgian account number (structure 0) has a different layout
-  if (account.type === 0) {
-    return (
-      writeText(account.number, 12) +
-      ' ' +
-      writeText(account.currency, 3) +
-      writeText(account.qualification_code, 1) +
-      writeText(account.country, 2) +
-      ' '.repeat(3) +
-      writeText(account.extension_zone, 15)
-    )
-  }
+  switch (account.type) {
+    case 0:
+      return (
+        writeText(account.number, 12) +
+        ' ' +
+        writeText(account.currency, 3) +
+        writeText(account.qualification_code, 1) +
+        writeText(account.country, 2) +
+        ' '.repeat(3) +
+        writeText(account.extension_zone, 15)
+      )
 
-  return writeText(account.number, 34) + writeText(account.currency, 3)
+    case 2:
+      return (
+        writeText(account.number, 31) +
+        writeText(account.extension_zone, 3) +
+        writeText(account.currency, 3)
+      )
+
+    case 1:
+    case 3:
+      return writeText(account.number, 34) + writeText(account.currency, 3)
+
+    default: {
+      account satisfies never
+      throw new Error(`Unknown account structure: ${JSON.stringify(account)}`)
+    }
+  }
 }
 
 function writeTransactionCode(code: Movement['transaction_code']) {
