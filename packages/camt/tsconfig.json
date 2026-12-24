@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src"]
+  "compilerOptions": {
+    // The types of saxes, which only the tests use, don't pass the current type checker
+    "skipLibCheck": true
+  },
+  "include": ["src", "scripts"]
 }

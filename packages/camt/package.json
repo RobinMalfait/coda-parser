@@ -5,6 +5,8 @@
   "description": "Parse ISO 20022 CAMT bank statements",
   "type": "module",
   "scripts": {
+    "test": "vitest run",
+    "tdd": "vitest watch",
     "typecheck": "tsc --noEmit"
   },
   "author": "Robin Malfait",
@@ -13,5 +15,10 @@
     "type": "git",
     "url": "git+https://github.com/RobinMalfait/bank-statements.git",
     "directory": "packages/camt"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1",
+    "mitata": "^1.0.34",
+    "saxes": "^6.0.0"
   }
 }

@@ -1,0 +1,2151 @@
+[
+  {
+    "id": "not-wf-sa-001",
+    "wellFormed": false,
+    "sections": "3.1 [41]",
+    "description": "Attribute values must start with attribute names, not \"?\".",
+    "input": "<doc>\r\n<doc\r\n?\r\n<a</a>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-002",
+    "wellFormed": false,
+    "sections": "2.3 [4]",
+    "description": "Names may not start with \".\"; it's not a Letter.",
+    "input": "<doc>\r\n<.doc></.doc>\r\n</doc>\r\n\r\n"
+  },
+  {
+    "id": "not-wf-sa-003",
+    "wellFormed": false,
+    "sections": "2.6 [16]",
+    "description": "Processing Instruction target name is required.",
+    "input": "<doc><? ?></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-004",
+    "wellFormed": false,
+    "sections": "2.6 [16]",
+    "description": "SGML-ism: processing instructions end in '?>' not '>'.",
+    "input": "<doc><?target some data></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-005",
+    "wellFormed": false,
+    "sections": "2.6 [16]",
+    "description": "Processing instructions end in '?>' not '?'.",
+    "input": "<doc><?target some data?</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-006",
+    "wellFormed": false,
+    "sections": "2.5 [16]",
+    "description": "XML comments may not contain \"--\"",
+    "input": "<doc><!-- a comment -- another --></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-007",
+    "wellFormed": false,
+    "sections": "4.1 [68]",
+    "description": "General entity references have no whitespace after the entity name and before the semicolon.",
+    "input": "<doc>&amp no refc</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-008",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "Entity references must include names, which don't begin with '.' (it's not a Letter or other name start character).",
+    "input": "<doc>&.entity;</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-009",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "Character references may have only decimal or numeric strings.",
+    "input": "<doc>&#RE;</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-010",
+    "wellFormed": false,
+    "sections": "4.1 [68]",
+    "description": "Ampersand may only appear as part of a general entity reference.",
+    "input": "<doc>A & B</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-011",
+    "wellFormed": false,
+    "sections": "3.1 [41]",
+    "description": "SGML-ism: attribute values must be explicitly assigned a value, it can't act as a boolean toggle.",
+    "input": "<doc a1></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-012",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "SGML-ism: attribute values must be quoted in all cases.",
+    "input": "<doc a1=v1></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-013",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "The quotes on both ends of an attribute value must match.",
+    "input": "<doc a1=\"v1'></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-014",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "Attribute values may not contain literal '<' characters.",
+    "input": "<doc a1=\"<foo>\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-015",
+    "wellFormed": false,
+    "sections": "3.1 [41]",
+    "description": "Attribute values need a value, not just an equals sign.",
+    "input": "<doc a1=></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-016",
+    "wellFormed": false,
+    "sections": "3.1 [41]",
+    "description": "Attribute values need an associated name.",
+    "input": "<doc a1=\"v1\" \"v2\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-017",
+    "wellFormed": false,
+    "sections": "2.7 [18]",
+    "description": "CDATA sections need a terminating ']]>'.",
+    "input": "<doc><![CDATA[</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-018",
+    "wellFormed": false,
+    "sections": "2.7 [19]",
+    "description": "CDATA sections begin with a literal '<![CDATA[', no space.",
+    "input": "<doc><![CDATA [ stuff]]></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-019",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "End tags may not be abbreviated as '</>'.",
+    "input": "<doc></>\r\n"
+  },
+  {
+    "id": "not-wf-sa-020",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "Attribute values may not contain literal '&' characters except as part of an entity reference.",
+    "input": "<doc a1=\"A & B\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-021",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "Attribute values may not contain literal '&' characters except as part of an entity reference.",
+    "input": "<doc a1=\"a&b\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-022",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "Character references end with semicolons, always!",
+    "input": "<doc a1=\"&#123:\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-023",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "Digits are not valid name start characters.",
+    "input": "<doc 12=\"34\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-024",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "Digits are not valid name start characters.",
+    "input": "<doc>\r\n<123></123>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-025",
+    "wellFormed": false,
+    "sections": "2.4 [14]",
+    "description": "Text may not contain a literal ']]>' sequence.",
+    "input": "<doc>]]></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-026",
+    "wellFormed": false,
+    "sections": "2.4 [14]",
+    "description": "Text may not contain a literal ']]>' sequence.",
+    "input": "<doc>]]]></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-027",
+    "wellFormed": false,
+    "sections": "2.5 [15]",
+    "description": "Comments must be terminated with \"-->\".",
+    "input": "<doc>\r\n<!-- abc\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-028",
+    "wellFormed": false,
+    "sections": "2.6 [16]",
+    "description": "Processing instructions must end with '?>'.",
+    "input": "<doc>\r\n<?a pi that is not closed\r\n</doc>\r\n\r\n"
+  },
+  {
+    "id": "not-wf-sa-029",
+    "wellFormed": false,
+    "sections": "2.4 [14]",
+    "description": "Text may not contain a literal ']]>' sequence.",
+    "input": "<doc>abc]]]>def</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-030",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "A form feed is not a legal XML character.",
+    "input": "<doc>A form feed (\f) is not legal in data</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-031",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "A form feed is not a legal XML character.",
+    "input": "<doc><?pi a form feed (\f) is not allowed in a pi?></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-032",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "A form feed is not a legal XML character.",
+    "input": "<doc><!-- a form feed (\f) is not allowed in a comment --></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-033",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "An ESC (octal 033) is not a legal XML character.",
+    "input": "<doc>abc\u001bdef</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-034",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "A form feed is not a legal XML character.",
+    "input": "<doc\f>A form-feed is not white space or a name character</doc\f>\r\n"
+  },
+  {
+    "id": "not-wf-sa-035",
+    "wellFormed": false,
+    "sections": "3.1 [43]",
+    "description": "The '<' character is a markup delimiter and must start an element, CDATA section, PI, or comment.",
+    "input": "<doc>1 < 2 but not in XML</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-036",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "Text may not appear after the root element.",
+    "input": "<doc></doc>\r\nIllegal data\r\n"
+  },
+  {
+    "id": "not-wf-sa-037",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "Character references may not appear after the root element.",
+    "input": "<doc></doc>\r\n&#32;\r\n"
+  },
+  {
+    "id": "not-wf-sa-038",
+    "wellFormed": false,
+    "sections": "3.1",
+    "description": "Tests the \"Unique Att Spec\" WF constraint by providing multiple values for an attribute.",
+    "input": "<doc x=\"foo\" y=\"bar\" x=\"baz\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-039",
+    "wellFormed": false,
+    "sections": "3",
+    "description": "Tests the Element Type Match WFC - end tag name must match start tag name.",
+    "input": "<doc><a></aa></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-040",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "Provides two document elements.",
+    "input": "<doc></doc>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-041",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "Provides two document elements.",
+    "input": "<doc/>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-042",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "Invalid End Tag",
+    "input": "<doc/></doc/>\r\n"
+  },
+  {
+    "id": "not-wf-sa-043",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "Provides #PCDATA text after the document element.",
+    "input": "<doc/>\r\nIllegal data\r\n"
+  },
+  {
+    "id": "not-wf-sa-044",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "Provides two document elements.",
+    "input": "<doc/><doc/>\r\n"
+  },
+  {
+    "id": "not-wf-sa-045",
+    "wellFormed": false,
+    "sections": "3.1 [44]",
+    "description": "Invalid Empty Element Tag",
+    "input": "<doc>\r\n<a/\r\n</doc>\r\n\r\n"
+  },
+  {
+    "id": "not-wf-sa-046",
+    "wellFormed": false,
+    "sections": "3.1 [40]",
+    "description": "This start (or empty element) tag was not terminated correctly.",
+    "input": "<doc>\r\n<a/</a>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-047",
+    "wellFormed": false,
+    "sections": "3.1 [44]",
+    "description": "Invalid empty element tag invalid whitespace",
+    "input": "<doc>\r\n<a / >\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-048",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "Provides a CDATA section after the root element.",
+    "input": "<doc>\r\n</doc>\r\n<![CDATA[]]>\r\n"
+  },
+  {
+    "id": "not-wf-sa-049",
+    "wellFormed": false,
+    "sections": "3.1 [40]",
+    "description": "Missing start tag",
+    "input": "<doc>\r\n<a><![CDATA[xyz]]]></a>\r\n<![CDATA[]]></a>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-050",
+    "wellFormed": false,
+    "sections": "2.1 [1]",
+    "description": "Empty document, with no root element.",
+    "input": ""
+  },
+  {
+    "id": "not-wf-sa-051",
+    "wellFormed": false,
+    "sections": "2.7 [18]",
+    "description": "CDATA is invalid at top level of document.",
+    "input": "<!-- a comment -->\r\n<![CDATA[]]>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-052",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "Invalid character reference.",
+    "input": "<!-- a comment -->\r\n&#32;\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-053",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "End tag does not match start tag.",
+    "input": "<doc></DOC>\r\n"
+  },
+  {
+    "id": "not-wf-sa-070",
+    "wellFormed": false,
+    "sections": "2.5 [16]",
+    "description": "XML comments may not contain \"--\"",
+    "input": "<!-- a comment ending with three dashes --->\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-072",
+    "wellFormed": false,
+    "sections": "4.1 [68]",
+    "description": "Undefined ENTITY foo.",
+    "input": "<doc>&foo;</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-076",
+    "wellFormed": false,
+    "sections": "4.1 [68]",
+    "description": "Undefined ENTITY foo.",
+    "input": "<doc a=\"&foo;\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-093",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "Hexadecimal character references may not use the uppercase 'X'.",
+    "input": "<doc>&#X58;</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-094",
+    "wellFormed": false,
+    "sections": "2.8 [24]",
+    "description": "Prolog VERSION must be lowercase.",
+    "input": "<?xml VERSION=\"1.0\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-095",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "VersionInfo must come before EncodingDecl.",
+    "input": "<?xml encoding=\"UTF-8\" version=\"1.0\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-096",
+    "wellFormed": false,
+    "sections": "2.9 [32]",
+    "description": "Space is required before the standalone declaration.",
+    "input": "<?xml version=\"1.0\"encoding=\"UTF-8\" ?>\r\n<doc></doc>"
+  },
+  {
+    "id": "not-wf-sa-097",
+    "wellFormed": false,
+    "sections": "2.8 [24]",
+    "description": "Both quotes surrounding VersionNum must be the same.",
+    "input": "<?xml version=\"1.0' encoding=\"UTF-8\" ?>\r\n<doc></doc>"
+  },
+  {
+    "id": "not-wf-sa-098",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "Only one \"version=...\" string may appear in an XML declaration.",
+    "input": "<?xml version=\"1.0\" version=\"1.0\"?>\r\n<doc></doc>"
+  },
+  {
+    "id": "not-wf-sa-099",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "Only three pseudo-attributes are in the XML declaration, and \"valid=...\" is not one of them.",
+    "input": "<?xml version=\"1.0\" valid=\"no\" ?>\r\n<doc></doc>"
+  },
+  {
+    "id": "not-wf-sa-100",
+    "wellFormed": false,
+    "sections": "2.9 [32]",
+    "description": "Only \"yes\" and \"no\" are permitted as values of \"standalone\".",
+    "input": "<?xml version=\"1.0\" standalone=\"YES\" ?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-101",
+    "wellFormed": false,
+    "sections": "4.3.3 [81]",
+    "description": "Space is not permitted in an encoding name.",
+    "input": "<?xml version=\"1.0\" encoding=\" UTF-8\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-102",
+    "wellFormed": false,
+    "sections": "2.8 [26]",
+    "description": "Provides an illegal XML version number; spaces are illegal.",
+    "input": "<?xml version=\"1.0 \" ?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-105",
+    "wellFormed": false,
+    "sections": "2.7 ",
+    "description": "Invalid placement of CDATA section.",
+    "input": "<?pi stuff?>\r\n<![CDATA[]]>\r\n<doc>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-106",
+    "wellFormed": false,
+    "sections": "4.2",
+    "description": "Invalid placement of entity declaration.",
+    "input": "<?pi data?>\r\n&#32;<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-108",
+    "wellFormed": false,
+    "sections": "2.7 [19]",
+    "description": "No space in '<![CDATA['.",
+    "input": "<doc>\r\n<![CDATA [  ]]>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-112",
+    "wellFormed": false,
+    "sections": "2.7 [19]",
+    "description": "CDATA sections start '<![CDATA[', not '<!cdata['.",
+    "input": "<doc>\r\n<![cdata[data]]>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-147",
+    "wellFormed": false,
+    "sections": "2.8 [22]",
+    "description": "XML Declaration may not be preceded by whitespace.",
+    "input": "\r\n<?xml version=\"1.0\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-148",
+    "wellFormed": false,
+    "sections": "2.8 [22]",
+    "description": "XML Declaration may not be preceded by comments or whitespace.",
+    "input": "<!-- -->\r\n<?xml version=\"1.0\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-150",
+    "wellFormed": false,
+    "sections": "3.1 [43]",
+    "description": "XML declarations may not be within element content.",
+    "input": "<doc>\r\n<?xml version=\"1.0\"?>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-151",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "XML declarations may not follow document content.",
+    "input": "<doc>\r\n</doc>\r\n<?xml version=\"1.0\"?>\r\n"
+  },
+  {
+    "id": "not-wf-sa-152",
+    "wellFormed": false,
+    "sections": "2.8 [22]",
+    "description": "XML declarations must include the \"version=...\" string.",
+    "input": "<?xml encoding=\"UTF-8\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-154",
+    "wellFormed": false,
+    "sections": "2.8 2.6 [23, 17]",
+    "description": "'<?XML ...?>' is neither an XML declaration nor a legal processing instruction target name.",
+    "input": "<?XML version=\"1.0\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-155",
+    "wellFormed": false,
+    "sections": "2.8 2.6 [23, 17]",
+    "description": "'<?xmL ...?>' is neither an XML declaration nor a legal processing instruction target name.",
+    "input": "<?xmL version=\"1.0\"?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-156",
+    "wellFormed": false,
+    "sections": "2.8 2.6 [23, 17]",
+    "description": "'<?xMl ...?>' is neither an XML declaration nor a legal processing instruction target name.",
+    "input": "<doc>\r\n<?xMl version=\"1.0\"?>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-157",
+    "wellFormed": false,
+    "sections": "2.6 [17]",
+    "description": "'<?xmL ...?>' is not a legal processing instruction target name.",
+    "input": "<doc>\r\n<?xmL?>\r\n</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-166",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Character FFFF is not legal anywhere in an XML document.",
+    "input": "<doc>￿</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-167",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Character FFFE is not legal anywhere in an XML document.",
+    "input": "<doc>￾</doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-171",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Character FFFF is not legal anywhere in an XML document.",
+    "input": "<!-- ￿ -->\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-172",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Character FFFF is not legal anywhere in an XML document.",
+    "input": "<?pi ￿?>\r\n<doc></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-173",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Character FFFF is not legal anywhere in an XML document.",
+    "input": "<doc a=\"￿\"></doc>\r\n"
+  },
+  {
+    "id": "not-wf-sa-174",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Character FFFF is not legal anywhere in an XML document.",
+    "input": "<doc><![CDATA[￿]]></doc>\r\n"
+  },
+  {
+    "id": "utf16b",
+    "wellFormed": true,
+    "sections": "4.3.3 2.8",
+    "description": "Tests reading an invalid \"big endian\" UTF-16 document",
+    "input": "<?xml version='1.0' encoding='UTF-16'?>\n<root/>\n"
+  },
+  {
+    "id": "utf16l",
+    "wellFormed": true,
+    "sections": "4.3.3 2.8",
+    "description": "Tests reading an invalid \"little endian\" UTF-16 document",
+    "input": "<?xml version='1.0' encoding='UTF-16'?>\n<root/>\n"
+  },
+  {
+    "id": "element00",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "EOF in middle of incomplete ETAG",
+    "input": "<root>\n    Incomplete end tag.\n</ro"
+  },
+  {
+    "id": "element01",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "EOF in middle of incomplete ETAG",
+    "input": "<root>\n    Incomplete end tag.\n</root"
+  },
+  {
+    "id": "encoding01",
+    "wellFormed": false,
+    "sections": "4.3.3 [81]",
+    "description": "Illegal character \" \" in encoding name",
+    "input": "<?xml version=\"1.0\" encoding=\" utf-8\"?>\n<root/>\n"
+  },
+  {
+    "id": "encoding02",
+    "wellFormed": false,
+    "sections": "4.3.3 [81]",
+    "description": "Illegal character \"/\" in encoding name",
+    "input": "<?xml version=\"1.0\" encoding=\"a/b\"?>\n<root/>\n\n"
+  },
+  {
+    "id": "encoding03",
+    "wellFormed": false,
+    "sections": "4.3.3 [81]",
+    "description": "Illegal character reference in encoding name",
+    "input": "<?xml version=\"1.0\" encoding=\"just&#41;word\"?>\n<root/>\n\n"
+  },
+  {
+    "id": "encoding04",
+    "wellFormed": false,
+    "sections": "4.3.3 [81]",
+    "description": "Illegal character \":\" in encoding name",
+    "input": "<?xml version=\"1.0\" encoding=\"utf:8\"?>\n<root/>\n\n"
+  },
+  {
+    "id": "encoding05",
+    "wellFormed": false,
+    "sections": "4.3.3 [81]",
+    "description": "Illegal character \"@\" in encoding name",
+    "input": "<?xml version=\"1.0\" encoding=\"@import(sys-encoding)\"?>\n<root/>\n\n"
+  },
+  {
+    "id": "encoding06",
+    "wellFormed": false,
+    "sections": "4.3.3 [81]",
+    "description": "Illegal character \"+\" in encoding name",
+    "input": "<?xml version=\"1.0\" encoding=\"XYZ+999\"?>\n\n<!-- WF ... but illegal encoding name, also a fatal error --> \n\n<root/>\n"
+  },
+  {
+    "id": "o-p01pass1",
+    "wellFormed": true,
+    "sections": "2.1 [1]",
+    "description": "no prolog",
+    "input": "<doc>\r\n<a><b><c/></b></a>\r\n</doc>"
+  },
+  {
+    "id": "o-p01pass3",
+    "wellFormed": true,
+    "sections": "2.1 [1]",
+    "description": "Misc items after the document",
+    "input": "<doc>\r\n<a><b><c/></b></a>\r\n</doc>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n"
+  },
+  {
+    "id": "o-p03pass1",
+    "wellFormed": true,
+    "sections": "2.3 [3]",
+    "description": "all valid S characters",
+    "input": "\t\r\n <doc/>"
+  },
+  {
+    "id": "o-p10pass1",
+    "wellFormed": true,
+    "sections": "2.3 [10]",
+    "description": "valid attribute values",
+    "input": "<doc>\r\n<A a=\"asdf>'&#34;>\r\nasdf\r\n\t?>%\"/>\r\n<A a='\"\">&#39;&#34;'/>\r\n</doc>"
+  },
+  {
+    "id": "o-p14pass1",
+    "wellFormed": true,
+    "sections": "2.4 [14]",
+    "description": "valid CharData",
+    "input": "<doc>a%b%&lt;/doc>&#60;/doc>]]&lt;&amp;</doc>\r\n"
+  },
+  {
+    "id": "o-p16pass2",
+    "wellFormed": true,
+    "sections": "2.6 [16]",
+    "description": "Valid form of Processing Instruction. Shows that whitespace character data is valid before end of processing instruction.",
+    "input": "<?pitarget '?>\r\n<doc/>"
+  },
+  {
+    "id": "o-p16pass3",
+    "wellFormed": true,
+    "sections": "2.6 [16]",
+    "description": "Valid form of Processing Instruction. Shows that whitespace character data is valid before end of processing instruction.",
+    "input": "<?pitarget \"?>\r\n<doc/>"
+  },
+  {
+    "id": "o-p22pass1",
+    "wellFormed": true,
+    "sections": "2.8 [22]",
+    "description": "prolog can be empty",
+    "input": "<doc/>\r\n"
+  },
+  {
+    "id": "o-p22pass2",
+    "wellFormed": true,
+    "sections": "2.8 [22]",
+    "description": "XML declaration only",
+    "input": "<?xml version=\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p22pass3",
+    "wellFormed": true,
+    "sections": "2.8 [22]",
+    "description": "XML decl and Misc",
+    "input": "<?xml version=\"1.0\"?>\r\n<!--comment--> <?pi?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23pass1",
+    "wellFormed": true,
+    "sections": "2.8 [23]",
+    "description": "Test shows a valid XML declaration along with version info.",
+    "input": "<?xml version=\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23pass2",
+    "wellFormed": true,
+    "sections": "2.8 [23]",
+    "description": "Test shows a valid XML declaration along with encoding declaration.",
+    "input": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23pass3",
+    "wellFormed": true,
+    "sections": "2.8 [23]",
+    "description": "Test shows a valid XML declaration along with Standalone Document Declaration.",
+    "input": "<?xml version=\"1.0\" standalone=\"yes\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23pass4",
+    "wellFormed": true,
+    "sections": "2.8 [23]",
+    "description": "Test shows a valid XML declaration, encoding declarationand Standalone Document Declaration.",
+    "input": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p24pass1",
+    "wellFormed": true,
+    "sections": "2.8 [24]",
+    "description": "Test shows a prolog that has the VersionInfo delimited by double quotes.",
+    "input": "<?xml version=\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p24pass2",
+    "wellFormed": true,
+    "sections": "2.8 [24]",
+    "description": "Test shows a prolog that has the VersionInfo delimited by single quotes.",
+    "input": "<?xml version='1.0'?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p24pass3",
+    "wellFormed": true,
+    "sections": "2.8 [24]",
+    "description": "Test shows whitespace is allowed in prolog before version info.",
+    "input": "<?xml\r\n\r\n\r\nversion\r\n=\r\n'1.0'\r\n?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p24pass4",
+    "wellFormed": true,
+    "sections": "2.8 [24]",
+    "description": "Test shows whitespace is allowed in prolog on both sides of equal sign.",
+    "input": "<?xml version = '1.0'?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p25pass1",
+    "wellFormed": true,
+    "sections": "2.8 [25]",
+    "description": "Test shows whitespace is NOT necessary before or after equal sign of versioninfo.",
+    "input": "<?xml version=\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p25pass2",
+    "wellFormed": true,
+    "sections": "2.8 [25]",
+    "description": "Test shows whitespace can be used on both sides of equal sign of versioninfo.",
+    "input": "<?xml version\r\n\r\n\t \r\n=\r\n  \r\n\r\n\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p26pass1",
+    "wellFormed": true,
+    "sections": "2.8 [26]",
+    "description": "The valid version number. We cannot test others because a 1.0 processor is allowed to fail them.",
+    "input": "<?xml version=\"1.0\"?>\r\n<!--because we are testing conformace to XML 1.0, there can be no\r\n    exhaustive tests of the VersionNum production.  The only\r\n    VersionNum a 1.0-compliant processor is required to pass\r\n    is \"1.0\" -->\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p27pass1",
+    "wellFormed": true,
+    "sections": "2.8 [27]",
+    "description": "Comments are valid as the Misc part of the prolog.",
+    "input": "<?xml version=\"1.0\"?>\r\n<!--Non-terminal Misc only appears as Misc*, so we cannot test the fact\r\n    that Misc must match exactly one comment, PI, or S-->\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p27pass2",
+    "wellFormed": true,
+    "sections": "2.8 [27]",
+    "description": "Processing Instructions are valid as the Misc part of the prolog.",
+    "input": "<?xml version=\"1.0\"?>\r\n<?pi?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p27pass3",
+    "wellFormed": true,
+    "sections": "2.8 [27]",
+    "description": "Whitespace is valid as the Misc part of the prolog.",
+    "input": "<?xml version=\"1.0\"?>\r\n\r\n \t\r\n\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p27pass4",
+    "wellFormed": true,
+    "sections": "2.8 [27]",
+    "description": "A combination of comments, whitespaces and processing instructions are valid as the Misc part of the prolog.",
+    "input": "<?xml version=\"1.0\"?><?pi?>\r\n\r\n \t\r\n\r\n<!--comment-->\r\n<?pi?>\r\n\r\n \t\r\n\r\n<!--comment-->\r\n<?pi?><doc/>\r\n"
+  },
+  {
+    "id": "o-p32pass1",
+    "wellFormed": true,
+    "sections": "2.9 [32]",
+    "description": "Double quotes can be used as delimeters for the value of a Standalone Document Declaration.",
+    "input": "<?xml version=\"1.0\" standalone=\"yes\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p32pass2",
+    "wellFormed": true,
+    "sections": "2.9 [32]",
+    "description": "Single quotes can be used as delimeters for the value of a Standalone Document Declaration.",
+    "input": "<?xml version=\"1.0\" standalone='no'?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p39pass1",
+    "wellFormed": true,
+    "sections": "3 3.1 [39] [44]",
+    "description": "Empty element tag may be used for any element which has no content.",
+    "input": "<doc/>"
+  },
+  {
+    "id": "o-p39pass2",
+    "wellFormed": true,
+    "sections": "3 3.1 [39] [43]",
+    "description": "Character data is valid element content.",
+    "input": "<doc>content</doc>"
+  },
+  {
+    "id": "o-p40pass1",
+    "wellFormed": true,
+    "sections": "3.1 [40]",
+    "description": "Elements content can be empty.",
+    "input": "<doc></doc>"
+  },
+  {
+    "id": "o-p40pass2",
+    "wellFormed": true,
+    "sections": "3.1 [40]",
+    "description": "Whitespace is valid within a Start-tag.",
+    "input": "<doc\r\n \r\n></doc>"
+  },
+  {
+    "id": "o-p40pass3",
+    "wellFormed": true,
+    "sections": "3.1 [40] [41]",
+    "description": "Attributes are valid within a Start-tag.",
+    "input": "<doc att=\"val\"></doc>"
+  },
+  {
+    "id": "o-p40pass4",
+    "wellFormed": true,
+    "sections": "3.1 [40]",
+    "description": "Whitespace and Multiple Attributes are valid within a Start-tag.",
+    "input": "<doc att=\"val\" att2=\"val2\"\r\natt3=\"val3\"\r\n></doc>"
+  },
+  {
+    "id": "o-p41pass1",
+    "wellFormed": true,
+    "sections": "3.1 [41]",
+    "description": "Attributes are valid within a Start-tag.",
+    "input": "<doc att=\"val\"></doc>"
+  },
+  {
+    "id": "o-p41pass2",
+    "wellFormed": true,
+    "sections": "3.1 [41]",
+    "description": "Whitespace is valid within a Start-tags Attribute.",
+    "input": "<doc att\r\n =\r\n  \"val\"></doc>"
+  },
+  {
+    "id": "o-p42pass1",
+    "wellFormed": true,
+    "sections": "3.1 [42]",
+    "description": "Test shows proper syntax for an End-tag.",
+    "input": "<doc></doc>"
+  },
+  {
+    "id": "o-p42pass2",
+    "wellFormed": true,
+    "sections": "3.1 [42]",
+    "description": "Whitespace is valid after name in End-tag.",
+    "input": "<doc></doc  \r\n>"
+  },
+  {
+    "id": "o-p44pass1",
+    "wellFormed": true,
+    "sections": "3.1 [44]",
+    "description": "Valid display of an Empty Element Tag.",
+    "input": "<doc/>"
+  },
+  {
+    "id": "o-p44pass2",
+    "wellFormed": true,
+    "sections": "3.1 [44]",
+    "description": "Empty Element Tags can contain an Attribute.",
+    "input": "<doc att=\"val\"/>"
+  },
+  {
+    "id": "o-p44pass3",
+    "wellFormed": true,
+    "sections": "3.1 [44]",
+    "description": "Whitespace is valid in an Empty Element Tag following the end of the attribute value.",
+    "input": "<doc att=\"val\"\r\n\r\n\r\n/>"
+  },
+  {
+    "id": "o-p44pass4",
+    "wellFormed": true,
+    "sections": "3.1 [44]",
+    "description": "Whitespace is valid after the name in an Empty Element Tag.",
+    "input": "<doc\r\n  \r\n/>"
+  },
+  {
+    "id": "o-p44pass5",
+    "wellFormed": true,
+    "sections": "3.1 [44]",
+    "description": "Whitespace and Multiple Attributes are valid in an Empty Element Tag.",
+    "input": "<doc att=\"val\"\r\natt2=\"val2\" att3=\"val3\"/>"
+  },
+  {
+    "id": "o-p66pass1",
+    "wellFormed": true,
+    "sections": "4.1 [66]",
+    "description": "valid character references",
+    "input": "<doc>\r\n&#65;&#9;&#x41;&#x4f;&#x4F;&#0000000000000000009;\r\n&#x10F2ec;&#xa;\r\n</doc>"
+  },
+  {
+    "id": "o-p01fail1",
+    "wellFormed": false,
+    "sections": "2.1 [1]",
+    "description": "S cannot occur before the prolog",
+    "input": "\r\n<?xml version=\"1.0\"?>\r\n<doc>\r\n<a><b><c/></b></a>\r\n</doc>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n"
+  },
+  {
+    "id": "o-p01fail2",
+    "wellFormed": false,
+    "sections": "2.1 [1]",
+    "description": "comments cannot occur before the prolog",
+    "input": "<!--bad comment--><?xml version=\"1.0\"?>\r\n<doc>\r\n<a><b><c/></b></a>\r\n</doc>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n"
+  },
+  {
+    "id": "o-p01fail3",
+    "wellFormed": false,
+    "sections": "2.1 [1]",
+    "description": "only one document element",
+    "input": "<doc/><bad/>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n<!-- comment after document element-->\r\n<?PI after document element?>\r\n"
+  },
+  {
+    "id": "o-p01fail4",
+    "wellFormed": false,
+    "sections": "2.1 [1]",
+    "description": "document element must be complete.",
+    "input": "<doc>"
+  },
+  {
+    "id": "o-p02fail1",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0000</doc>"
+  },
+  {
+    "id": "o-p02fail10",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u000b</doc>"
+  },
+  {
+    "id": "o-p02fail11",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\f</doc>"
+  },
+  {
+    "id": "o-p02fail12",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u000e</doc>"
+  },
+  {
+    "id": "o-p02fail13",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u000f</doc>"
+  },
+  {
+    "id": "o-p02fail14",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0010</doc>"
+  },
+  {
+    "id": "o-p02fail15",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0011</doc>"
+  },
+  {
+    "id": "o-p02fail16",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0012</doc>"
+  },
+  {
+    "id": "o-p02fail17",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0013</doc>"
+  },
+  {
+    "id": "o-p02fail18",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0014</doc>"
+  },
+  {
+    "id": "o-p02fail19",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0015</doc>"
+  },
+  {
+    "id": "o-p02fail2",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0001</doc>"
+  },
+  {
+    "id": "o-p02fail20",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0016</doc>"
+  },
+  {
+    "id": "o-p02fail21",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0017</doc>"
+  },
+  {
+    "id": "o-p02fail22",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0018</doc>"
+  },
+  {
+    "id": "o-p02fail23",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0019</doc>"
+  },
+  {
+    "id": "o-p02fail24",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u001a</doc>"
+  },
+  {
+    "id": "o-p02fail25",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u001b</doc>"
+  },
+  {
+    "id": "o-p02fail26",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u001c</doc>"
+  },
+  {
+    "id": "o-p02fail27",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u001d</doc>"
+  },
+  {
+    "id": "o-p02fail28",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u001e</doc>"
+  },
+  {
+    "id": "o-p02fail29",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u001f</doc>"
+  },
+  {
+    "id": "o-p02fail3",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0002</doc>"
+  },
+  {
+    "id": "o-p02fail30",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>￾</doc>"
+  },
+  {
+    "id": "o-p02fail31",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>￿</doc>"
+  },
+  {
+    "id": "o-p02fail4",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0003</doc>"
+  },
+  {
+    "id": "o-p02fail5",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0004</doc>"
+  },
+  {
+    "id": "o-p02fail6",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0005</doc>"
+  },
+  {
+    "id": "o-p02fail7",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0006</doc>"
+  },
+  {
+    "id": "o-p02fail8",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\u0007</doc>"
+  },
+  {
+    "id": "o-p02fail9",
+    "wellFormed": false,
+    "sections": "2.2 [2]",
+    "description": "Use of illegal character within XML document.",
+    "input": "<doc>\b</doc>"
+  },
+  {
+    "id": "o-p03fail1",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0000<doc/>"
+  },
+  {
+    "id": "o-p03fail10",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u000b<doc/>"
+  },
+  {
+    "id": "o-p03fail11",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\f<doc/>"
+  },
+  {
+    "id": "o-p03fail12",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u000e<doc/>"
+  },
+  {
+    "id": "o-p03fail13",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u000f<doc/>"
+  },
+  {
+    "id": "o-p03fail14",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0010<doc/>"
+  },
+  {
+    "id": "o-p03fail15",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0011<doc/>"
+  },
+  {
+    "id": "o-p03fail16",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0012<doc/>"
+  },
+  {
+    "id": "o-p03fail17",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0013<doc/>"
+  },
+  {
+    "id": "o-p03fail18",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0014<doc/>"
+  },
+  {
+    "id": "o-p03fail19",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0015<doc/>"
+  },
+  {
+    "id": "o-p03fail2",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0001<doc/>"
+  },
+  {
+    "id": "o-p03fail20",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0016<doc/>"
+  },
+  {
+    "id": "o-p03fail21",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0017<doc/>"
+  },
+  {
+    "id": "o-p03fail22",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0018<doc/>"
+  },
+  {
+    "id": "o-p03fail23",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0019<doc/>"
+  },
+  {
+    "id": "o-p03fail24",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u001a<doc/>"
+  },
+  {
+    "id": "o-p03fail25",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u001b<doc/>"
+  },
+  {
+    "id": "o-p03fail26",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u001c<doc/>"
+  },
+  {
+    "id": "o-p03fail27",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u001d<doc/>"
+  },
+  {
+    "id": "o-p03fail28",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u001e<doc/>"
+  },
+  {
+    "id": "o-p03fail29",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u001f<doc/>"
+  },
+  {
+    "id": "o-p03fail3",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0002<doc/>"
+  },
+  {
+    "id": "o-p03fail4",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0003<doc/>"
+  },
+  {
+    "id": "o-p03fail5",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0004<doc/>"
+  },
+  {
+    "id": "o-p03fail7",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0006<doc/>"
+  },
+  {
+    "id": "o-p03fail8",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\u0007<doc/>"
+  },
+  {
+    "id": "o-p03fail9",
+    "wellFormed": false,
+    "sections": "2.3 [3]",
+    "description": "Use of illegal character within XML document.",
+    "input": "\b<doc/>"
+  },
+  {
+    "id": "o-p04fail1",
+    "wellFormed": false,
+    "sections": "2.3 [4]",
+    "description": "Name contains invalid character.",
+    "input": "<A@/>\r\n"
+  },
+  {
+    "id": "o-p04fail2",
+    "wellFormed": false,
+    "sections": "2.3 [4]",
+    "description": "Name contains invalid character.",
+    "input": "<A#/>\r\n"
+  },
+  {
+    "id": "o-p04fail3",
+    "wellFormed": false,
+    "sections": "2.3 [4]",
+    "description": "Name contains invalid character.",
+    "input": "<A$/>\r\n"
+  },
+  {
+    "id": "o-p05fail1",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "a Name cannot start with a digit",
+    "input": "<0A/>"
+  },
+  {
+    "id": "o-p05fail2",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "a Name cannot start with a '.'",
+    "input": "<.A/>"
+  },
+  {
+    "id": "o-p05fail3",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "a Name cannot start with a \"-\"",
+    "input": "<-A/>"
+  },
+  {
+    "id": "o-p05fail4",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "a Name cannot start with a CombiningChar",
+    "input": "<̀A/>"
+  },
+  {
+    "id": "o-p05fail5",
+    "wellFormed": false,
+    "sections": "2.3 [5]",
+    "description": "a Name cannot start with an Extender",
+    "input": "<·A/>"
+  },
+  {
+    "id": "o-p10fail1",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "attribute values exclude '<'",
+    "input": "<doc a=\"1 < 2\"/>\r\n"
+  },
+  {
+    "id": "o-p10fail2",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "attribute values exclude '&'",
+    "input": "<doc a=\"1 &\"/>\r\n"
+  },
+  {
+    "id": "o-p10fail3",
+    "wellFormed": false,
+    "sections": "2.3 [10]",
+    "description": "quote types must match",
+    "input": "<doc a='asd\"/>\r\n"
+  },
+  {
+    "id": "o-p14fail1",
+    "wellFormed": false,
+    "sections": "2.4 [14]",
+    "description": "'<' excluded",
+    "input": "<doc>< </doc>\r\n"
+  },
+  {
+    "id": "o-p14fail2",
+    "wellFormed": false,
+    "sections": "2.4 [14]",
+    "description": "'&' excluded",
+    "input": "<doc>& </doc>\r\n"
+  },
+  {
+    "id": "o-p14fail3",
+    "wellFormed": false,
+    "sections": "2.4 [14]",
+    "description": "\"]]>\" excluded",
+    "input": "<doc>a]]>b</doc>\r\n"
+  },
+  {
+    "id": "o-p15fail1",
+    "wellFormed": false,
+    "sections": "2.5 [15]",
+    "description": "comments can't end in '-'",
+    "input": "<!--a--->\r\n<doc/>"
+  },
+  {
+    "id": "o-p15fail2",
+    "wellFormed": false,
+    "sections": "2.5 [15]",
+    "description": "one comment per comment (contrasted with SGML)",
+    "input": "<!-- -- -- -->\r\n<doc/>"
+  },
+  {
+    "id": "o-p15fail3",
+    "wellFormed": false,
+    "sections": "2.5 [15]",
+    "description": "can't include 2 or more adjacent '-'s",
+    "input": "<!-- --- -->\r\n<doc/>"
+  },
+  {
+    "id": "o-p16fail1",
+    "wellFormed": false,
+    "sections": "2.6 [16]",
+    "description": "\"xml\" is an invalid PITarget",
+    "input": "<?pitarget?>\r\n<?xml?>\r\n<doc/>"
+  },
+  {
+    "id": "o-p16fail2",
+    "wellFormed": false,
+    "sections": "2.6 [16]",
+    "description": "a PITarget must be present",
+    "input": "<??>\r\n<doc/>"
+  },
+  {
+    "id": "o-p16fail3",
+    "wellFormed": false,
+    "sections": "2.6 [16]",
+    "description": "S after PITarget is required",
+    "input": "<?pitarget+++?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p18fail1",
+    "wellFormed": false,
+    "sections": "2.7 [18]",
+    "description": "no space before \"CDATA\"",
+    "input": "<doc><![ CDATA[a]]></doc>"
+  },
+  {
+    "id": "o-p18fail2",
+    "wellFormed": false,
+    "sections": "2.7 [18]",
+    "description": "no space after \"CDATA\"",
+    "input": "<doc><![CDATA [a]]></doc>"
+  },
+  {
+    "id": "o-p18fail3",
+    "wellFormed": false,
+    "sections": "2.7 [18]",
+    "description": "CDSect's can't nest",
+    "input": "<doc>\r\n<![CDATA[\r\n<![CDATA[XML doesn't allow CDATA sections to nest]]>\r\n]]>\r\n</doc>"
+  },
+  {
+    "id": "o-p22fail1",
+    "wellFormed": false,
+    "sections": "2.8 [22]",
+    "description": "prolog must start with XML decl",
+    "input": "\r\n<?xml version=\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23fail1",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "\"xml\" must be lower-case",
+    "input": "<?XML version=\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23fail2",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "VersionInfo must be supplied",
+    "input": "<?xml encoding=\"UTF-8\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23fail3",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "VersionInfo must come first",
+    "input": "<?xml encoding=\"UTF-8\" version=\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23fail4",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "SDDecl must come last",
+    "input": "<?xml version=\"1.0\" standalone=\"yes\" encoding=\"UTF-8\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p23fail5",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "no SGML-type PIs",
+    "input": "<?xml version=\"1.0\">\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p24fail1",
+    "wellFormed": false,
+    "sections": "2.8 [24]",
+    "description": "quote types must match",
+    "input": "<?xml version = '1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p24fail2",
+    "wellFormed": false,
+    "sections": "2.8 [24]",
+    "description": "quote types must match",
+    "input": "<?xml version = \"1.0'?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p25fail1",
+    "wellFormed": false,
+    "sections": "2.8 [25]",
+    "description": "Comment is illegal in VersionInfo.",
+    "input": "<?xml version <!--bad comment--> =\"1.0\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p26fail1",
+    "wellFormed": false,
+    "sections": "2.8 [26]",
+    "description": "Illegal character in VersionNum.",
+    "input": "<?xml version=\"1.0?\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p26fail2",
+    "wellFormed": false,
+    "sections": "2.8 [26]",
+    "description": "Illegal character in VersionNum.",
+    "input": "<?xml version=\"1.0^\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p27fail1",
+    "wellFormed": false,
+    "sections": "2.8 [27]",
+    "description": "References aren't allowed in Misc, even if they would resolve to valid Misc.",
+    "input": "<?xml version=\"1.0\"?>\r\n&#32;\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p32fail1",
+    "wellFormed": false,
+    "sections": "2.9 [32]",
+    "description": "quote types must match",
+    "input": "<?xml version=\"1.0\" standalone='yes\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p32fail2",
+    "wellFormed": false,
+    "sections": "2.9 [32]",
+    "description": "quote types must match",
+    "input": "<?xml version=\"1.0\" standalone=\"yes'?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p32fail3",
+    "wellFormed": false,
+    "sections": "2.9 [32]",
+    "description": "initial S is required",
+    "input": "<?xml version=\"1.0\"standalone=\"yes\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p32fail4",
+    "wellFormed": false,
+    "sections": "2.9 [32]",
+    "description": "quotes are required",
+    "input": "<?xml version=\"1.0\" standalone=yes?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p32fail5",
+    "wellFormed": false,
+    "sections": "2.9 [32]",
+    "description": "yes or no must be lower case",
+    "input": "<?xml version=\"1.0\" standalone=\"YES\"?>\r\n<doc/>\r\n"
+  },
+  {
+    "id": "o-p39fail1",
+    "wellFormed": false,
+    "sections": "3 [39]",
+    "description": "start-tag requires end-tag",
+    "input": "<doc>content"
+  },
+  {
+    "id": "o-p39fail2",
+    "wellFormed": false,
+    "sections": "3 [39]",
+    "description": "end-tag requires start-tag",
+    "input": "<doc>content</a></doc>"
+  },
+  {
+    "id": "o-p39fail3",
+    "wellFormed": false,
+    "sections": "3 [39]",
+    "description": "XML documents contain one or more elements",
+    "input": ""
+  },
+  {
+    "id": "o-p39fail4",
+    "wellFormed": false,
+    "sections": "2.8 [23]",
+    "description": "XML declarations must be correctly terminated",
+    "input": "<?xml version=\"1.0\">\r\n"
+  },
+  {
+    "id": "o-p40fail1",
+    "wellFormed": false,
+    "sections": "3.1 [40]",
+    "description": "S is required between attributes",
+    "input": "<doc att=\"val\"att2=\"val2\"></doc>"
+  },
+  {
+    "id": "o-p40fail2",
+    "wellFormed": false,
+    "sections": "3.1 [40]",
+    "description": "tags start with names, not nmtokens",
+    "input": "<3notname></3notname>"
+  },
+  {
+    "id": "o-p40fail3",
+    "wellFormed": false,
+    "sections": "3.1 [40]",
+    "description": "tags start with names, not nmtokens",
+    "input": "<3notname></notname>"
+  },
+  {
+    "id": "o-p40fail4",
+    "wellFormed": false,
+    "sections": "3.1 [40]",
+    "description": "no space before name",
+    "input": "< doc></doc>"
+  },
+  {
+    "id": "o-p41fail3",
+    "wellFormed": false,
+    "sections": "3.1 [41]",
+    "description": "Eq required",
+    "input": "<doc att \"val\"></doc>"
+  },
+  {
+    "id": "o-p42fail1",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "no space before name",
+    "input": "<doc></ doc>"
+  },
+  {
+    "id": "o-p42fail2",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "cannot end with \"/>\"",
+    "input": "<doc></doc/>"
+  },
+  {
+    "id": "o-p42fail3",
+    "wellFormed": false,
+    "sections": "3.1 [42]",
+    "description": "no NET (contrast with SGML)",
+    "input": "<doc/doc/"
+  },
+  {
+    "id": "o-p44fail1",
+    "wellFormed": false,
+    "sections": "3.1 [44]",
+    "description": "Illegal space before Empty element tag.",
+    "input": "< doc/>"
+  },
+  {
+    "id": "o-p44fail2",
+    "wellFormed": false,
+    "sections": "3.1 [44]",
+    "description": "Illegal space after Empty element tag.",
+    "input": "<doc/ >"
+  },
+  {
+    "id": "o-p44fail3",
+    "wellFormed": false,
+    "sections": "3.1 [44]",
+    "description": "Illegal comment in Empty element tag.",
+    "input": "<doc --bad comment--/>"
+  },
+  {
+    "id": "o-p44fail4",
+    "wellFormed": false,
+    "sections": "3.1 [44]",
+    "description": "Whitespace required between attributes.",
+    "input": "<doc att=\"val\"att2=\"val2\"/>"
+  },
+  {
+    "id": "o-p44fail5",
+    "wellFormed": false,
+    "sections": "3.1 [44]",
+    "description": "Duplicate attribute name is illegal.",
+    "input": "<doc att=\"val\" att=\"val\"/>"
+  },
+  {
+    "id": "o-p66fail1",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "terminating ';' is required",
+    "input": "<doc>&#65</doc>"
+  },
+  {
+    "id": "o-p66fail2",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "no S after '&#'",
+    "input": "<doc>&# 65;</doc>"
+  },
+  {
+    "id": "o-p66fail3",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "no hex digits in numeric reference",
+    "input": "<doc>&#A;</doc>"
+  },
+  {
+    "id": "o-p66fail4",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "only hex digits in hex references",
+    "input": "<doc>&#x4G;</doc>"
+  },
+  {
+    "id": "o-p66fail5",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "no references to non-characters",
+    "input": "<doc>&#5;</doc>"
+  },
+  {
+    "id": "o-p66fail6",
+    "wellFormed": false,
+    "sections": "4.1 [66]",
+    "description": "no references to non-characters",
+    "input": "<doc>&#xd802;&#xdc02;</doc>"
+  },
+  {
+    "id": "ibm-not-wf-P28-ibm28n05.xml",
+    "wellFormed": false,
+    "sections": "2.8",
+    "description": "Tests doctypedecl with wrong key word. A wrong key word \"DOCtYPE\" occurs on line 2.",
+    "input": "<?xml version=\"1.0\" encoding='UTF-8'?>\r\n<!DOCtYPE animal [\r\n   <!ELEMENT animal EMPTY>\r\n]>\r\n<!-- Wrong keyword DOCTYPE in doctypedecl --> \r\n<animal/>\r\n"
+  },
+  {
+    "id": "ibm-not-wf-P28-ibm28n08.xml",
+    "wellFormed": false,
+    "sections": "2.8",
+    "description": "Tests doctypedecl with wrong opening sequence. The opening sequence \"(less than)?DOCTYPE\" occurs in the DTD.",
+    "input": "<?xml version=\"1.0\" encoding='UTF-8'?>\r\n<?DOCTYPE animal [\r\n   <!ELEMENT animal EMPTY>\r\n]>\r\n<!-- Wrong opening sequence in doctypedecl --> \r\n<animal/>\r\n"
+  },
+  {
+    "id": "rmt-e2e-61",
+    "wellFormed": false,
+    "sections": "E61",
+    "description": "(From John Cowan) An encoding declaration in ASCII specifying an encoding that is not compatible with ASCII (so the document is not in its declared encoding). It should generate a fatal error.",
+    "input": "㼼浸⁬敶獲潩㵮ㄢ〮•湥潣楤杮∽呕ⵆ㘱㼢ਾ爼潯⽴ਾ"
+  },
+  {
+    "id": "x-rmt5-014",
+    "wellFormed": true,
+    "sections": "2.3",
+    "description": "Has a \"long s\" in a name, legal in XML 1.1, legal in XML 1.0 5th edition",
+    "input": "<!-- Has a \"long s\" in a name, legal in XML 1.1, illegal in XML 1.0 -->\n<eggſ/>\n\n"
+  },
+  {
+    "id": "x-rmt5-016",
+    "wellFormed": true,
+    "sections": "2.3",
+    "description": "Has a Byzantine Musical Symbol Kratimata in a name, legal in XML 1.1, legal in XML 1.0 5th edition",
+    "input": "<!-- Has a Byzantine Musical Symbol Kratimata in a name,\n     legal in XML 1.1, illegal in XML 1.0 -->\n<𝀲/>\n"
+  },
+  {
+    "id": "x-rmt5-019",
+    "wellFormed": true,
+    "sections": "2.3",
+    "description": "Has the last legal namechar in XML 1.1, legal in XML 1.0 5th edition",
+    "input": "<!-- Has the last legal namechar in XML 1.1, illegal in XML 1.0 -->\n<󯿿/>\n"
+  },
+  {
+    "id": "ibm-invalid-P89-ibm89n06.xml",
+    "wellFormed": true,
+    "sections": "B.",
+    "description": "Tests Extender with an only legal per 5th edition character. The character #x0EC7 occurs as the second character in the PITarget in the PI in the prolog, and in an element name.",
+    "input": "<?_໇ an only legal per 5th edition extender #x0ec7 in PITarget ?>\r\n<IllegalExtender໇/>\r\n"
+  },
+  {
+    "id": "ibm-invalid-P89-ibm89n07.xml",
+    "wellFormed": true,
+    "sections": "B.",
+    "description": "Tests Extender with an only legal per 5th edition character. The character #x3006 occurs as the second character in the PITarget in the PI in the prolog, and in an element name.",
+    "input": "<?_〆 an only legal per 5th edition extender #x3006 in PITarget ?>\r\n<IllegalExtender〆/>\r\n"
+  },
+  {
+    "id": "ibm-invalid-P89-ibm89n08.xml",
+    "wellFormed": true,
+    "sections": "B.",
+    "description": "Tests Extender with an only legal per 5th edition character. The character #x3030 occurs as the second character in the PITarget in the PI in the prolog, and in an element name.",
+    "input": "<?_〰 an only legal per 5th edition extender #x3030 in PITarget ?>\r\n<IllegalExtender〰/>\r\n"
+  },
+  {
+    "id": "ibm-invalid-P89-ibm89n09.xml",
+    "wellFormed": true,
+    "sections": "B.",
+    "description": "Tests Extender with an only legal per 5th edition character. The character #x3036 occurs as the second character in the PITarget in the PI in the prolog, and in an element name.",
+    "input": "<?_〶 an only legal per 5th edition extender #x3036 in PITarget ?>\r\n<IllegalExtender〶/>\r\n"
+  },
+  {
+    "id": "ibm-invalid-P89-ibm89n10.xml",
+    "wellFormed": true,
+    "sections": "B.",
+    "description": "Tests Extender with an only legal per 5th edition character. The character #x309C occurs as the second character in the PITarget in the PI in the prolog, and in an element name.",
+    "input": "<?_゜ an only legal per 5th edition extender #x309c in PITarget ?>\r\n<IllegalExtender゜/>\r\n"
+  },
+  {
+    "id": "ibm-invalid-P89-ibm89n11.xml",
+    "wellFormed": true,
+    "sections": "B.",
+    "description": "Tests Extender with an only legal per 5th edition character. The character #x309F occurs as the second character in the PITarget in the PI in the prolog, and in an element name.",
+    "input": "<?_ゟ an only legal per 5th edition extender #x309f in PITarget ?>\r\n<IllegalExtenderゟ/>\r\n"
+  },
+  {
+    "id": "ibm-invalid-P89-ibm89n12.xml",
+    "wellFormed": true,
+    "sections": "B.",
+    "description": "Tests Extender with an only legal per 5th edition character. The character #x30FF occurs as the second character in the PITarget in the PI in the prolog, and in an element name.",
+    "input": "<?_ヿ an only legal per 5th edition extender #x30ff in PITarget ?>\r\n<IllegalExtenderヿ/>\r\n"
+  },
+  {
+    "id": "rmt-ns10-013",
+    "wellFormed": false,
+    "sections": "3",
+    "description": "Bad QName syntax: multiple colons",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: multiple colons -->\n<foo>\n<bar a:b:attr=\"1\"/>\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-014",
+    "wellFormed": false,
+    "sections": "3",
+    "description": "Bad QName syntax: colon at end",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: colon at end -->\n<foo: />\n"
+  },
+  {
+    "id": "rmt-ns10-015",
+    "wellFormed": false,
+    "sections": "3",
+    "description": "Bad QName syntax: colon at start",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: colon at start -->\n<:foo />\n"
+  },
+  {
+    "id": "rmt-ns10-016",
+    "wellFormed": false,
+    "sections": "2",
+    "description": "Bad QName syntax: xmlns:",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: xmlns: -->\n<foo xmlns:=\"http://example.org/namespace\" />\n"
+  },
+  {
+    "id": "rmt-ns10-017",
+    "wellFormed": true,
+    "sections": "-",
+    "description": "Simple legal case: no namespaces",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Simple legal case: no namespaces -->\n<foo/>\n"
+  },
+  {
+    "id": "rmt-ns10-018",
+    "wellFormed": true,
+    "sections": "5.2",
+    "description": "Simple legal case: default namespace",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Simple legal case: default namespace -->\n<foo xmlns=\"http://example.org/namespace\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-019",
+    "wellFormed": true,
+    "sections": "4",
+    "description": "Simple legal case: prefixed element",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Simple legal case: prefixed element -->\n<a:foo xmlns:a=\"http://example.org/namespace\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-020",
+    "wellFormed": true,
+    "sections": "4",
+    "description": "Simple legal case: prefixed attribute",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Simple legal case: prefixed attribute -->\n<foo xmlns:a=\"http://example.org/namespace\" a:attr=\"1\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-021",
+    "wellFormed": true,
+    "sections": "5.2",
+    "description": "Simple legal case: default namespace and unbinding",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Simple legal case: default namespace and unbinding -->\n<foo xmlns=\"http://example.org/namespace\">\n <foo xmlns=\"\"/>\n</foo>\n\n"
+  },
+  {
+    "id": "rmt-ns10-022",
+    "wellFormed": true,
+    "sections": "5.2",
+    "description": "Simple legal case: default namespace and rebinding",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Simple legal case: default namespace and rebinding -->\n<foo xmlns=\"http://example.org/namespace\">\n <foo xmlns=\"http://example.org/other-namespace\"/>\n</foo>\n\n"
+  },
+  {
+    "id": "rmt-ns10-023",
+    "wellFormed": false,
+    "sections": "2",
+    "description": "Illegal use of 1.1-style prefix unbinding in 1.0 document",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Illegal use of 1.1-style prefix unbinding in 1.0 document -->\n<a:foo xmlns:a=\"http://example.org/namespace\">\n <a:foo xmlns:a=\"\"/>\n</a:foo>\n\n"
+  },
+  {
+    "id": "rmt-ns10-024",
+    "wellFormed": true,
+    "sections": "5.1",
+    "description": "Simple legal case: prefix rebinding",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Simple legal case: prefix rebinding -->\n<a:foo xmlns:a=\"http://example.org/namespace\">\n <a:foo xmlns:a=\"http://example.org/other-namespace\"/>\n</a:foo>\n\n"
+  },
+  {
+    "id": "rmt-ns10-025",
+    "wellFormed": false,
+    "sections": "4",
+    "description": "Unbound element prefix",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Unbound element prefix -->\n<a:foo/>\n"
+  },
+  {
+    "id": "rmt-ns10-026",
+    "wellFormed": false,
+    "sections": "4",
+    "description": "Unbound attribute prefix",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Unbound attribute prefix -->\n<foo a:attr=\"1\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-027",
+    "wellFormed": true,
+    "sections": "2",
+    "description": "Reserved prefixes and namespaces: using the xml prefix undeclared",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: using the xml prefix undeclared -->\n<foo xml:lang=\"en\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-028",
+    "wellFormed": true,
+    "sections": "NE05",
+    "description": "Reserved prefixes and namespaces: declaring the xml prefix correctly",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: declaring the xml prefix correctly -->\n<foo xmlns:xml=\"http://www.w3.org/XML/1998/namespace\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-029",
+    "wellFormed": false,
+    "sections": "NE05",
+    "description": "Reserved prefixes and namespaces: declaring the xml prefix incorrectly",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: declaring the xml prefix incorrectly -->\n<foo xmlns:xml=\"http://example.org/namespace\"/>\n\n"
+  },
+  {
+    "id": "rmt-ns10-030",
+    "wellFormed": false,
+    "sections": "NE05",
+    "description": "Reserved prefixes and namespaces: binding another prefix to the xml namespace",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: binding another prefix\n     to the xml namespace -->\n<foo xmlns:yml=\"http://www.w3.org/XML/1998/namespace\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-031",
+    "wellFormed": false,
+    "sections": "NE05",
+    "description": "Reserved prefixes and namespaces: declaring the xmlns prefix with its correct URI (illegal)",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: declaring the xmlns prefix\n     with its correct URI (illegal) -->\n<foo xmlns:xmlns=\"http://www.w3.org/2000/xmlns/\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-032",
+    "wellFormed": false,
+    "sections": "NE05",
+    "description": "Reserved prefixes and namespaces: declaring the xmlns prefix with an incorrect URI",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: declaring the xmlns prefix\n     with an incorrect URI -->\n<foo xmlns:xmlns=\"http://example.org/namespace\"/>\n\n"
+  },
+  {
+    "id": "rmt-ns10-033",
+    "wellFormed": false,
+    "sections": "NE05",
+    "description": "Reserved prefixes and namespaces: binding another prefix to the xmlns namespace",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: binding another prefix\n     to the xmlns namespace -->\n<foo xmlns:ymlns=\"http://www.w3.org/2000/xmlns/\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-034",
+    "wellFormed": true,
+    "sections": "NE05",
+    "description": "Reserved prefixes and namespaces: binding a reserved prefix",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: binding a reserved prefix -->\n<foo xmlns:xml2=\"http://example.org/namespace\"/>\n"
+  },
+  {
+    "id": "rmt-ns10-035",
+    "wellFormed": false,
+    "sections": "5.3",
+    "description": "Attribute uniqueness: repeated identical attribute",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Attribute uniqueness: repeated identical attribute -->\n<foo xmlns:a=\"http://example.org/~wilbur\"\n     xmlns:b=\"http://example.org/~wilbur\">\n\n<bar a:attr=\"1\" a:attr=\"2\"/>\n\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-036",
+    "wellFormed": false,
+    "sections": "5.3",
+    "description": "Attribute uniqueness: repeated attribute with different prefixes",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Attribute uniqueness: repeated attribute with different prefixes -->\n<foo xmlns:a=\"http://example.org/~wilbur\"\n     xmlns:b=\"http://example.org/~wilbur\">\n\n<bar a:attr=\"1\" b:attr=\"2\"/>\n\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-037",
+    "wellFormed": true,
+    "sections": "5.3",
+    "description": "Attribute uniqueness: different attributes with same local name",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Attribute uniqueness: different attributes with same local name -->\n<foo xmlns:a=\"http://example.org/~wilbur\"\n     xmlns:b=\"http://example.org/~kipper\">\n\n<bar a:attr=\"1\" b:attr=\"2\"/>\n\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-038",
+    "wellFormed": true,
+    "sections": "5.3",
+    "description": "Attribute uniqueness: prefixed and unprefixed attributes with same local name",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Attribute uniqueness: prefixed and unprefixed attributes with same\n     local name -->\n<foo xmlns:a=\"http://example.org/~wilbur\">\n\n<bar a:attr=\"1\" attr=\"2\"/>\n\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-039",
+    "wellFormed": true,
+    "sections": "5.3",
+    "description": "Attribute uniqueness: prefixed and unprefixed attributes with same local name, with default namespace",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Attribute uniqueness: prefixed and unprefixed attributes with same\n     local name, with default namespace -->\n<foo xmlns:a=\"http://example.org/~wilbur\"\n     xmlns:b=\"http://example.org/~kipper\"\n     xmlns=\"http://example.org/~wilbur\">\n\n<b:bar a:attr=\"1\" attr=\"2\"/>\n\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-040",
+    "wellFormed": true,
+    "sections": "5.3",
+    "description": "Attribute uniqueness: prefixed and unprefixed attributes with same local name, with default namespace and element in default namespace",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Attribute uniqueness: prefixed and unprefixed attributes with same\n     local name, with default namespace and element in default namespace -->\n<foo xmlns:a=\"http://example.org/~wilbur\"\n     xmlns=\"http://example.org/~wilbur\">\n\n<bar a:attr=\"1\" attr=\"2\"/>\n\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-041",
+    "wellFormed": true,
+    "sections": "5.3",
+    "description": "Attribute uniqueness: prefixed and unprefixed attributes with same local name, element in same namespace as prefixed attribute",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Attribute uniqueness: prefixed and unprefixed attributes with same\n     local name, element in same namespace as prefixed attribute -->\n<foo xmlns:a=\"http://example.org/~wilbur\">\n\n<a:bar a:attr=\"1\" attr=\"2\"/>\n\n</foo>\n"
+  },
+  {
+    "id": "rmt-ns10-042",
+    "wellFormed": false,
+    "sections": "NE08",
+    "description": "Colon in PI name",
+    "input": "<?xml version=\"1.0\"?>\n<!-- Colon in PI name -->\n<?a:b bogus?>\n<foo/>\n"
+  }
+]
