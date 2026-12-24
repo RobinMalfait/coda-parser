@@ -1364,6 +1364,9 @@ it('should not stringify values that do not fit in the file', () => {
   expect(stringifyWith({ amount: 9.68 })).toThrow('whole number')
   expect(stringifyWith({ amount: 10 ** 15 })).toThrow('at most 15 digits')
   expect(stringifyWith({ customer_reference: 'x'.repeat(36) })).toThrow('at most 35 characters')
+  expect(stringifyWith({ customer_reference: 'x'.repeat(100) })).toThrow(
+    `Expected at most 35 characters, got 100: "${'x'.repeat(40)}…"`
+  )
   expect(stringifyWith({ customer_reference: 'a\nb' })).toThrow('single line')
   expect(stringifyWith({ value_date: '2025-02-31' })).toThrow('Expected a date')
   expect(stringifyWith({ value_date: '14/12/2025' })).toThrow('Expected a date')
