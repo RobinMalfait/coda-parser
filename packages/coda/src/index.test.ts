@@ -1,5 +1,5 @@
 import * as path from 'path'
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { parse, stringify, type Movement, type Statement } from '.'
 
 import { readFile } from 'fs/promises'
@@ -568,6 +568,22 @@ it('should throw when a date in a structured communication is incomplete', () =>
 
 it('should parse a number (103) shorter than its zone without its padding', () => {
   expect(parseStructuredMovement('1031234567')).toMatchObject({ code: 103, value: '1234567' })
+})
+
+it('should read two-digit years as 20YY, whenever the file is parsed', async () => {
+  // The century used to come from the clock when the module was loaded
+  vi.useFakeTimers({ now: new Date('2150-06-01'), toFake: ['Date'] })
+  vi.resetModules()
+  try {
+    let { parse } = await import('./index.ts')
+    let [{ header, balance }] = parse(statement())
+    expect({ created_at: header.date, old: balance.old.date }).toEqual({
+      created_at: '2025-12-24',
+      old: '2024-12-24',
+    })
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('should parse a date without a time in a structured communication', () => {
