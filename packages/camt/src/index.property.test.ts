@@ -48,14 +48,19 @@ let validIban = fc
   .tuple(fc.stringMatching(/^[A-Z]{2}$/), fc.stringMatching(/^[A-Z0-9]{1,30}$/))
   .map(([country, bban]) => withCheckDigits(country, bban))
 let iban = fc.oneof(fc.stringMatching(/^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$/), validIban)
-let isIban = (value: string) => /^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$/.test(value) && mod97(value) === 1
+// ISO 7064 MOD 97-10 computes check digits from 02 to 98, so 00, 01 and 99 are always wrong, even
+// when the remainder is 1
+let hasCheckDigits = (value: string) =>
+  Number(value.slice(2, 4)) >= 2 && Number(value.slice(2, 4)) <= 98 && mod97(value) === 1
+let isIban = (value: string) =>
+  /^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$/.test(value) && hasCheckDigits(value)
 
 // ISO 11649 creditor references, `RF`, 2 check digits and at most 21 letters or digits
 let creditorReference = fc
   .stringMatching(/^[A-Z0-9]{1,21}$/)
   .map((body) => withCheckDigits('RF', body))
 let isCreditorReference = (value: string) =>
-  /^RF[0-9]{2}[A-Z0-9]{1,21}$/.test(value) && mod97(value) === 1
+  /^RF[0-9]{2}[A-Z0-9]{1,21}$/.test(value) && hasCheckDigits(value)
 
 // Belgian structured communications: 10 digits, then the 10 digits modulo 97, or 97 when that is 0
 let structuredCommunication = fc
