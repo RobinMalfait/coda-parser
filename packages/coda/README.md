@@ -24,6 +24,34 @@ for (let statement of parse(contents)) {
 }
 ```
 
+### Shared statements
+
+`toStatements` maps parsed statements to the `Statement` and `Transaction` types of [`@robinmalfait/bank-statement-core`](https://github.com/RobinMalfait/bank-statements/tree/main/packages/core), which every parser in this repository returns. An app can then handle CODA, CAMT, MT940 and CSV files the same way:
+
+```ts
+import { parse, toStatements } from '@robinmalfait/coda-parser'
+
+for (let statement of toStatements(parse(contents))) {
+  statement.account.iban // 'BE68539007547034'
+
+  for (let transaction of statement.transactions) {
+    transaction.counterparty.account?.iban // 'NL91ABNA0417164300', or `null` when it isn't an IBAN
+    transaction.communication // { type: 'structured', scheme: 'BE', reference: '111050940656' }
+    transaction.source // the movement, with everything CODA has
+  }
+}
+```
+
+The movements become the transactions, because they add up to the new balance, and their details become each transaction's `details`. An IBAN, a structured communication and a creditor reference are only filled in when their check digits are valid. Everything else CODA has, such as a card payment or a securities transaction, stays in `source`.
+
+`sniff` tells whether a text looks like a CODA file, without parsing it:
+
+```ts
+import { sniff } from '@robinmalfait/coda-parser'
+
+sniff(contents) // true
+```
+
 ### Dates
 
 Dates are strings, because CODA doesn't specify a timezone. They are `null` when the date is unknown:
@@ -45,7 +73,7 @@ This includes files that are incomplete: the number of records, the totals and t
 
 ### Browser
 
-There are no dependencies on Node, so this works in the browser as well:
+There are no dependencies on Node or the DOM, so this works in the browser as well:
 
 ```ts
 let [file] = input.files

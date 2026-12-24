@@ -18,6 +18,25 @@ export interface Movement extends ReturnType<typeof parseMovement> {
   details: Movement[]
 }
 
+export { toStatements } from './statements.ts'
+
+// Whether the text looks like a CODA file, without parsing it. It starts with header record 0: `0`,
+// 4 zeros, the creation date (DDMMYY), the bank identification number and application code `05`.
+// Every record is 128 characters long, or shorter when a tool stripped its trailing whitespace.
+export function sniff(text: string) {
+  // A line that's longer than 128 characters isn't a record, so there's no need to read further
+  let head = text.trimStart().slice(0, 130)
+  let end = head.indexOf('\n')
+  let line = (end === -1 ? head : head.slice(0, end)).trimEnd()
+  return (
+    line.length >= 16 &&
+    line.length <= 128 &&
+    line.startsWith('00000') &&
+    isDigits(line.slice(5, 11)) &&
+    line.slice(14, 16) === '05'
+  )
+}
+
 // A single file can contain multiple statements, each one starts with its own header record
 export function parse(coda: string) {
   let statements: Line[][] = []

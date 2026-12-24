@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs'
 import { bench, do_not_optimize, run, summary } from 'mitata'
-import { parse } from './index.ts'
+import { parse, toStatements } from './index.ts'
 
 // Sample 4 is corrupt
 let samples = [1, 2, 3, 5, 6, 7, 8]
@@ -35,6 +35,9 @@ for (let [name, contents] of Object.entries({ samples: large, structured: commun
 
   summary(() => {
     bench(`${name} (${megabytes} MB): parse`, () => do_not_optimize(parse(contents)))
+    bench(`${name} (${megabytes} MB): parse + toStatements`, () =>
+      do_not_optimize(toStatements(parse(contents)))
+    )
 
     // Descriptions could be computed lazily, this reads every field
     bench(`${name} (${megabytes} MB): parse + JSON.stringify`, () =>

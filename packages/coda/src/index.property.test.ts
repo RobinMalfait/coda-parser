@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, it } from 'vitest'
-import { parse, stringify } from '.'
+import { parse, sniff, stringify, toStatements } from '.'
 
 // Writes a record based on the 1-based positions from the specification. This is intentionally
 // independent from the offsets used in the parser.
@@ -418,6 +418,32 @@ it('should parse multiple statements the same way as parsing each statement sepa
         expect(parse(files.join(newline))).toHaveLength(statements.length)
       }
     )
+  )
+})
+
+it('should recognize every statement as CODA, also without trailing whitespace', async () => {
+  await fc.assert(
+    fc.property(statement, fc.boolean(), ({ lines }, trim) => {
+      expect(sniff(lines.map((line) => (trim ? line.trimEnd() : line)).join('\n'))).toBe(true)
+    })
+  )
+})
+
+it('should map every statement to transactions that add up to its balances', async () => {
+  await fc.assert(
+    fc.property(statement, ({ lines, expected }) => {
+      let [{ opening_balance, closing_balance, transactions }] = toStatements(
+        parse(lines.join('\n'))
+      )
+
+      expect(transactions.map(({ details }) => details.length)).toEqual(
+        expected.movements.map(({ details }) => details.length)
+      )
+      if (opening_balance !== null && closing_balance !== null) {
+        let total = transactions.reduce((total, { amount }) => total + amount, 0)
+        expect(opening_balance.amount + total).toBe(closing_balance.amount)
+      }
+    })
   )
 })
 
