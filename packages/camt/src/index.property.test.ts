@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { validateXML } from 'xmllint-wasm'
-import { parse, toStatements } from './index.ts'
+import { parse, sniff, toStatements } from './index.ts'
 
 // Writes the elements of camt.053 in the order of the sequences in the ISO 20022 schemas, with
 // their own escaping, so neither depends on the parser or the XML reader.
@@ -888,6 +888,14 @@ it('keeps an element it doesn’t know in exactly one unread list', async () => 
       let paths = unreadPaths(message)
       expect(paths).toHaveLength(1)
       expect(paths[0]).toMatch(/^Document\/BkToCstmrStmt(\/[A-Za-z0-9]+(\[\d+\])?)*\/Extra$/)
+    })
+  )
+})
+
+it('recognizes every statement it reads', async () => {
+  await fc.assert(
+    fc.property(messages, ({ xml }) => {
+      expect(sniff(xml)).toBe(true)
     })
   )
 })

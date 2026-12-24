@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { parse, type Message } from './index.ts'
+import { parse, sniff, type Message } from './index.ts'
 
 function sample(name: string) {
   return readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
@@ -744,5 +744,55 @@ describe('checks the summary', () => {
     ],
   ])('%s', (totals, message) => {
     expect(() => parse(summary(totals))).toThrowError(new Error(message))
+  })
+})
+
+describe('sniff', () => {
+  let samples = readdirSync(new URL('./samples/genkgo/', import.meta.url))
+    .filter((file) => file.endsWith('.xml'))
+    .map((file) => `genkgo/${file}`)
+    .concat('febelfin.xml')
+
+  it.each(samples)('recognizes %s', (file) => {
+    expect(sniff(sample(file))).toBe(true)
+  })
+
+  it.each([
+    ['version 08', VERSION_08],
+    [
+      'a prefix',
+      VERSION_08.replace(/<(\/?)([A-Za-z]+)/g, '<$1camt:$2').replace('xmlns="', 'xmlns:camt="'),
+    ],
+    ['no namespace', VERSION_08.replace(/ xmlns="[^"]*"/, '')],
+    ['no XML declaration', VERSION_08.replace(/^<\?xml[^>]*\?>\s*/, '')],
+    ['a byte order mark', `\uFEFF${VERSION_08}`],
+    [
+      'a comment and a processing instruction',
+      VERSION_08.replace('?>', '?>\n<!-- <Other> -->\n<?app x?>'),
+    ],
+  ])('recognizes a statement with %s', (_, xml) => {
+    expect(sniff(xml)).toBe(true)
+  })
+
+  let coda = readdirSync(new URL('../../coda/src/samples/', import.meta.url)).map((file) =>
+    readFileSync(new URL(`../../coda/src/samples/${file}`, import.meta.url), 'utf8')
+  )
+
+  it.each([
+    ['a camt.052 report', VERSION_08.replaceAll('BkToCstmrStmt', 'BkToCstmrAcctRpt')],
+    ['a camt.054 notification', VERSION_08.replaceAll('BkToCstmrStmt', 'BkToCstmrDbtCdtNtfctn')],
+    ['another root element', VERSION_08.replaceAll('Document', 'Envelope')],
+    ['a document type declaration', VERSION_08.replace('?>', '?>\n<!DOCTYPE Document>')],
+    ['text in front', `Statement\n${VERSION_08}`],
+    ['the elements after 4 KB', VERSION_08.replace('?>', `?>\n<!--${' '.repeat(4096)}-->`)],
+    ['an MT940 file', ':20:STARTUMSE\n:25:BE68539007547034\n:28C:1/1\n:60F:C261223EUR100,00\n'],
+    ['a CSV file', 'Datum;Bedrag;Omschrijving\n24/12/2026;-12,50;<Document><BkToCstmrStmt>\n'],
+    ['nothing', ''],
+  ])("doesn't recognize %s", (_, text) => {
+    expect(sniff(text)).toBe(false)
+  })
+
+  it.each(coda.map((text, i) => [`sample${i + 1}`, text]))('rejects the CODA %s', (_, text) => {
+    expect(sniff(text)).toBe(false)
   })
 })

@@ -32,6 +32,16 @@ remittance information and cash deposits have fields of their own.
 
 The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!DOCTYPE>`.
 
+`sniff` tells whether a text looks like a camt.053 message, without parsing it: its first two
+elements are `Document` and `BkToCstmrStmt`, with or without a prefix or a namespace, in the first
+4 KB.
+
+```ts
+import { sniff } from '@robinmalfait/camt-parser'
+
+sniff(contents) // true
+```
+
 `toStatements` maps a message to the statements of `@robinmalfait/bank-statement-core`, the same
 shape every parser in this repository returns:
 
