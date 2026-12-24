@@ -1782,46 +1782,33 @@ function parseOptionalDate(input: string) {
   return /^(0*|9*)$/.test(input) ? null : parseDate(input)
 }
 
-// Date formats:
+// Dates don't have a timezone in the specification, therefore they are strings instead of `Date`s, which
+// could end up on a different day depending on the timezone.
+//
+// - DDMMYY:     `2025-12-24`
+// - DDMMYYYY:   `2025-12-24`
+// - DDMMYYHHMM: `2025-12-24T10:30`
 function parseDate(input: string) {
   let stream = new StringStream(input)
   let day = stream.take(2)
   let month = stream.take(2)
-  let date: Date
+  let year = input.length === 8 ? stream.take(4) : `${CENTURY}${stream.take(2)}`
+  let date = `${year}-${month}-${day}`
+  let time = input.length === 10 ? `T${stream.take(2)}:${stream.take(2)}` : ''
 
-  switch (input.length) {
-    // DDMMYY
-    case 6: {
-      date = new Date(`${CENTURY}${stream.take(2)}-${month}-${day}`)
-      break
-    }
-
-    // DDMMYYYY
-    case 8: {
-      date = new Date(`${stream.take(4)}-${month}-${day}`)
-      break
-    }
-
-    // DDMMYYHHMM
-    case 10: {
-      // Explicitly in UTC, because the date-only formats above are parsed as UTC as well
-      date = new Date(
-        `${CENTURY}${stream.take(2)}-${month}-${day}T${stream.take(2)}:${stream.take(2)}:00Z`
-      )
-      break
-    }
-
-    default:
-      throw new Error(`Unknown date format: ${input}`)
-  }
-
-  // `Date` is too forgiving: it accepts some dates with blanks, and dates that don't exist can end up in
-  // the next month. E.g.: February 31st becomes March 3rd
-  if (!/^\d+$/.test(input) || Number.isNaN(date.getTime()) || date.getUTCDate() !== Number(day)) {
+  // Day 0 of the next month is the last day of this month
+  let lastDay = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+  if (
+    !/^\d+$/.test(input) ||
+    !(month >= '01' && month <= '12') ||
+    !(day >= '01' && Number(day) <= lastDay) ||
+    time > 'T23:59' ||
+    time.slice(4) > '59'
+  ) {
     throw new Error(`Expected a date, got "${input}"`)
   }
 
-  return date
+  return date + time
 }
 
 // Reads consecutive zones of a fixed length
@@ -2424,25 +2411,16 @@ function writeSign(amount: number) {
 }
 
 // The inverse of `parseDate`
-function writeDate(date: Date | null, length: 6 | 8 | 10) {
+function writeDate(date: string | null, length: 6 | 8 | 10) {
   if (date === null) return '0'.repeat(length)
 
-  let [year, month, day, hour, minute] = date.toISOString().split(/[-T:]/)
-  switch (length) {
-    case 6: {
-      return day + month + year.slice(-2)
-    }
-    case 8: {
-      return day + month + year
-    }
-    case 10: {
-      return day + month + year.slice(-2) + hour + minute
-    }
-    default: {
-      length satisfies never
-      throw new Error(`Unknown date length: ${length}`)
-    }
+  // A date without a time is allowed when the length is 10, the time is blank in that case
+  let [year = '', month, day, hour = '', minute = ''] = date.split(/[-T:]/)
+  let zone = `${day}${month}${length === 8 ? year : year.slice(-2)}${hour}${minute}`
+  if (zone.length > length || parseDate(zone) !== date) {
+    throw new Error(`Expected a date, got "${date}"`)
   }
+  return zone.padEnd(length)
 }
 
 const CENTURY = Math.floor(new Date().getFullYear() / 100)

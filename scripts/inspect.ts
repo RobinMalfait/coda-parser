@@ -93,8 +93,8 @@ function join(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join('  ')
 }
 
-function date(value: Date | null) {
-  return value?.toISOString().slice(0, 10) ?? 'unknown date'
+function date(value: string | null) {
+  return value ?? 'unknown date'
 }
 
 // Amounts are in thousandths
@@ -205,7 +205,6 @@ function communicationNodes(name: string, communication: Communication): Node[] 
 function fieldNodes(fields: object): Node[] {
   return Object.entries(fields).flatMap(([key, value]): Node[] => {
     if (value === null || value === '') return []
-    if (value instanceof Date) return [{ label: join(dim(key), date(value)) }]
     if (AMOUNTS.has(key)) return [{ label: join(dim(key), decimal(value)) }]
     if (typeof value === 'object') return [{ label: dim(key), children: fieldNodes(value) }]
     return [{ label: join(dim(key), `${value}`.replaceAll('\n', ', ')) }]
