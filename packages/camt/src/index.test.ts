@@ -719,6 +719,7 @@ describe('throws with the element', () => {
       'Expected one MsgId in Document/BkToCstmrStmt/GrpHdr',
     ],
     [['camt.053.001.08', 'camt.052.001.08'], 'Expected a camt.053 message, got camt.052.001.08'],
+
     // `Date.UTC` reads the years 0 to 99 as 1900 to 1999, and xs:date has no year 0
     [
       ['<Dt>2026-12-23</Dt>', '<Dt>0004-02-29</Dt>'],
@@ -751,6 +752,16 @@ describe('throws with the element', () => {
     ],
   ])('%j', ([search, replace], message) => {
     expect(() => parse(VERSION_08.replace(search, replace))).toThrowError(new Error(message))
+  })
+
+  // Only the start of the zone, which can be a long text with someone's payments
+  it('with the start of a long value', () => {
+    let xml = VERSION_08.replace('12.50</Amt>', `12.50 ${'for rent '.repeat(1000)}</Amt>`)
+    expect(() => parse(xml)).toThrowError(
+      new Error(
+        'Expected an amount, got "12.50 for rent for rent for rent for ren…" in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Amt'
+      )
+    )
   })
 
   it('in the XML', () => {

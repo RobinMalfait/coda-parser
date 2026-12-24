@@ -9,7 +9,7 @@
 // namespace and some banks leave it out. Where a later version changed an element, both forms are
 // read. Element names in comments are those of the schemas, such as `Ntry/BkTxCd/Prtry`.
 
-import { isoDate } from '@robinmalfait/bank-statement-core'
+import { isoDate, quote } from '@robinmalfait/bank-statement-core'
 import { parse as parseXml, type Element } from './xml.ts'
 
 export type Message = ReturnType<typeof parse>
@@ -1077,7 +1077,7 @@ function value(node: Node) {
 function oneOf<const T extends string>(node: Node, values: readonly T[]): T {
   let found = value(node)
   if (!values.includes(found as T)) {
-    throw new Error(`Expected one of ${values.join(', ')}, got "${found}" in ${node.path}`)
+    throw new Error(`Expected one of ${values.join(', ')}, got ${quote(found)} in ${node.path}`)
   }
   return found as T
 }
@@ -1099,7 +1099,7 @@ function code(node: Node): Code {
 function digits(node: Node) {
   let found = value(node)
   if (!isDigits(found, 0, found.length)) {
-    throw new Error(`Expected a number, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a number, got ${quote(found)} in ${node.path}`)
   }
   return found
 }
@@ -1109,7 +1109,7 @@ function signedDigits(node: Node) {
   let found = value(node)
   let start = found.charCodeAt(0) === PLUS ? 1 : 0
   if (!isDigits(found, start, found.length) || found.length - start > 15) {
-    throw new Error(`Expected a number of days, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a number of days, got ${quote(found)} in ${node.path}`)
   }
   return Number(found.slice(start))
 }
@@ -1124,7 +1124,7 @@ function yearMonth(node: Node) {
     !isNumber(found, 5, 2, 12) ||
     found.slice(5) === '00'
   ) {
-    throw new Error(`Expected a year and month, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a year and month, got ${quote(found)} in ${node.path}`)
   }
   return found
 }
@@ -1134,14 +1134,14 @@ function boolean(node: Node) {
   let found = value(node)
   if (found === 'true' || found === '1') return true
   if (found === 'false' || found === '0') return false
-  throw new Error(`Expected true or false, got "${found}" in ${node.path}`)
+  throw new Error(`Expected true or false, got ${quote(found)} in ${node.path}`)
 }
 
 // CountryCode: [A-Z]{2,2}
 function country(node: Node) {
   let found = value(node)
   if (!isUppercase(found, 2)) {
-    throw new Error(`Expected a country code, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a country code, got ${quote(found)} in ${node.path}`)
   }
   return found
 }
@@ -1150,7 +1150,7 @@ function country(node: Node) {
 function currency(node: Node) {
   let found = value(node)
   if (!isUppercase(found, 3)) {
-    throw new Error(`Expected a currency code, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a currency code, got ${quote(found)} in ${node.path}`)
   }
   return found
 }
@@ -1163,7 +1163,7 @@ function amount(node: Node): Amount {
   let code = node.element.attributes.Ccy
   if (code === undefined) throw new Error(`Expected a Ccy attribute in ${node.path}`)
   if (!isUppercase(code, 3)) {
-    throw new Error(`Expected a currency code, got "${code}" in ${node.path}`)
+    throw new Error(`Expected a currency code, got ${quote(code)} in ${node.path}`)
   }
   return { value, currency: code }
 }
@@ -1173,7 +1173,7 @@ function amount(node: Node): Amount {
 function decimalAmount(node: Node) {
   let found = value(node)
   if (found.charCodeAt(0) === DASH) {
-    throw new Error(`Expected an amount, got "${found}" in ${node.path}`)
+    throw new Error(`Expected an amount, got ${quote(found)} in ${node.path}`)
   }
   return signedDecimalAmount(node)
 }
@@ -1183,7 +1183,7 @@ function signedDecimalAmount(node: Node) {
   let found = value(node)
   let parsed = decimal(found)
   if (parsed === null) {
-    throw new Error(`Expected an amount, got "${found}" in ${node.path}`)
+    throw new Error(`Expected an amount, got ${quote(found)} in ${node.path}`)
   }
 
   let thousandths = 0
@@ -1196,12 +1196,14 @@ function signedDecimalAmount(node: Node) {
   }
   for (let i = parsed.point + 4; i < found.length; i++) {
     if (found.charCodeAt(i) !== ZERO) {
-      throw new Error(`Expected an amount with at most 3 decimals, got "${found}" in ${node.path}`)
+      throw new Error(
+        `Expected an amount with at most 3 decimals, got ${quote(found)} in ${node.path}`
+      )
     }
   }
 
   if (!Number.isSafeInteger(thousandths)) {
-    throw new Error(`Expected a smaller amount, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a smaller amount, got ${quote(found)} in ${node.path}`)
   }
   // Not `-thousandths`, which is `-0` for an amount of zero
   return parsed.negative ? 0 - thousandths : thousandths
@@ -1210,7 +1212,8 @@ function signedDecimalAmount(node: Node) {
 // PercentageRate and BaseOneRate are rates, not money, so they stay regular numbers
 function rate(node: Node) {
   let found = value(node)
-  if (decimal(found) === null) throw new Error(`Expected a rate, got "${found}" in ${node.path}`)
+  if (decimal(found) === null)
+    throw new Error(`Expected a rate, got ${quote(found)} in ${node.path}`)
   return Number(found)
 }
 
@@ -1219,7 +1222,7 @@ function rate(node: Node) {
 function date(node: Node) {
   let found = value(node)
   if (!isDate(found) || !isTimeZone(found, 10)) {
-    throw new Error(`Expected a date, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a date, got ${quote(found)} in ${node.path}`)
   }
   return found.slice(0, 10)
 }
@@ -1247,7 +1250,7 @@ function dateTime(node: Node) {
     end === 20 ||
     !isTimeZone(found, end)
   ) {
-    throw new Error(`Expected a date and time, got "${found}" in ${node.path}`)
+    throw new Error(`Expected a date and time, got ${quote(found)} in ${node.path}`)
   }
   return found
 }

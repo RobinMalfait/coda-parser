@@ -9,6 +9,8 @@
 // Production numbers, such as `[40] STag`, refer to the XML specification, and `[NSC: …]` to the
 // namespace constraints.
 
+import { quote } from '@robinmalfait/bank-statement-core'
+
 const TAB = 0x09
 const LINE_BREAK = 0x0a
 const CARRIAGE_RETURN = 0x0d
@@ -210,13 +212,13 @@ export function parse(input: string): Element {
     if (colon === -1) return [null, name]
     if (colon === 0 || colon === name.length - 1 || name.indexOf(':', colon + 1) !== -1) {
       fail(
-        `Expected a name with at most one colon between its prefix and its local name, got "${name}"`,
+        `Expected a name with at most one colon between its prefix and its local name, got ${quote(name)}`,
         offset
       )
     }
     let local = name.slice(colon + 1)
     if (!isNameStartChar(local.codePointAt(0)!)) {
-      fail(`Expected a local name that starts with a letter or "_", got "${name}"`, offset)
+      fail(`Expected a local name that starts with a letter or "_", got ${quote(name)}`, offset)
     }
     return [name.slice(0, colon), local]
   }
@@ -237,7 +239,7 @@ export function parse(input: string): Element {
       // [WFC: Entity Declared]
       let value = PREDEFINED_ENTITIES[entity]
       if (value === undefined) {
-        fail(`Expected one of &lt; &gt; &amp; &apos; &quot;, got "&${entity};"`, start)
+        fail(`Expected one of &lt; &gt; &amp; &apos; &quot;, got ${quote(`&${entity};`)}`, start)
       }
       return value
     }
@@ -279,7 +281,7 @@ export function parse(input: string): Element {
       (code >= 0xe000 && code <= 0xfffd) ||
       (code >= 0x10000 && code <= 0x10ffff)
     )) {
-      fail(`Expected a reference to a character, got "${input.slice(start, i)}"`, start)
+      fail(`Expected a reference to a character, got ${quote(input.slice(start, i))}`, start)
     }
 
     return String.fromCodePoint(code)
@@ -347,7 +349,8 @@ export function parse(input: string): Element {
       fail(`Expected the XML declaration at the start of the file, got ${got(start)}`, start)
     }
     // Namespaces don't allow colons in processing instruction targets
-    if (target.includes(':')) fail(`Expected a target without a colon, got "${target}"`, start + 2)
+    if (target.includes(':'))
+      fail(`Expected a target without a colon, got ${quote(target)}`, start + 2)
 
     if (!whitespace() && !input.startsWith('?>', i)) fail(`Expected "?>", got ${got()}`)
     while (!input.startsWith('?>', i)) {
@@ -460,7 +463,7 @@ export function parse(input: string): Element {
         // The default namespace can't be either of the reserved ones [NSC: Reserved Prefixes and
         // Namespace Names]
         if (value === XML_NAMESPACE || value === XMLNS_NAMESPACE) {
-          fail(`Expected a namespace other than "${value}" as the default namespace`, offset)
+          fail(`Expected a namespace other than ${quote(value)} as the default namespace`, offset)
         }
         declared.push(['', value])
       } else if (prefix === 'xmlns') {
@@ -506,7 +509,8 @@ export function parse(input: string): Element {
         let namespace = namespaces.get(prefix!)
         if (namespace === undefined) fail(`Expected a declaration of the ${prefix} prefix`, offset)
         let expanded = `${namespace} ${local}`
-        if (seen.has(expanded)) fail(`Expected one attribute ${local} in "${namespace}"`, offset)
+        if (seen.has(expanded))
+          fail(`Expected one attribute ${local} in ${quote(namespace)}`, offset)
         seen.add(expanded)
       }
     }
@@ -578,7 +582,7 @@ export function parse(input: string): Element {
     let start = i
     let version = literal()
     if (!version.startsWith('1.') || version.length === 2 || !isDigits(version.slice(2))) {
-      fail(`Expected a version such as "1.0", got "${version}"`, start)
+      fail(`Expected a version such as "1.0", got ${quote(version)}`, start)
     }
 
     // [80] EncodingDecl ::= S 'encoding' Eq ('"' EncName '"' | "'" EncName "'" )
@@ -589,7 +593,8 @@ export function parse(input: string): Element {
       equals()
       let start = i
       let encoding = literal()
-      if (!isEncodingName(encoding)) fail(`Expected an encoding name, got "${encoding}"`, start)
+      if (!isEncodingName(encoding))
+        fail(`Expected an encoding name, got ${quote(encoding)}`, start)
       separated = whitespace()
     }
 
@@ -600,7 +605,7 @@ export function parse(input: string): Element {
       let start = i
       let standalone = literal()
       if (standalone !== 'yes' && standalone !== 'no') {
-        fail(`Expected "yes" or "no", got "${standalone}"`, start)
+        fail(`Expected "yes" or "no", got ${quote(standalone)}`, start)
       }
       whitespace()
     }
