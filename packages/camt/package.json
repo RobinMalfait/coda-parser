@@ -1,0 +1,17 @@
+{
+  "name": "@robinmalfait/camt-parser",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Parse ISO 20022 CAMT bank statements",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "author": "Robin Malfait",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobinMalfait/coda-parser.git",
+    "directory": "packages/camt"
+  }
+}
