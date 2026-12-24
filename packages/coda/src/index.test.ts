@@ -427,7 +427,7 @@ it('should throw a helpful error when the file is corrupt', () => {
   error(header, newBalance, trailer).toThrow('Missing old balance in statement on line 1')
   error(header, oldBalance, newBalance).toThrow('Missing trailer record in statement on line 1')
   error(header, `19${oldBalance.slice(2)}`, trailer).toThrow('Unknown account structure: 9')
-  error(header, oldBalance, part2, trailer).toThrow('Unexpected record on line 3')
+  error(header, oldBalance, part2, trailer).toThrow(/^Unexpected record "22" on line 3$/)
   error(header, oldBalance, trailer, newBalance).toThrow('after the trailer record on line 4')
   error(header, oldBalance, movement, part2, trailer).toThrow('Record 22 on line 4 does not belong')
   error(header, oldBalance, movement, information, trailer).toThrow(
@@ -472,6 +472,35 @@ it('should throw when a value is invalid', () => {
 
   // Sequence numbers
   error(3, 3, '000X').toThrow('Expected a number, got "000X" on line 3')
+
+  // Codes
+  error(1, 2, '0001').toThrow('Expected the zeros to be 0000, got "0001" on line 1')
+  error(1, 15, '99').toThrow('Expected the application code to be 05, got "99" on line 1')
+  error(1, 128, '1').toThrow('Expected the version code to be 2, got "1" on line 1')
+  error(2, 2, ' ').toThrow('Expected a number, got " " on line 2')
+  error(3, 54, 'X?ZZ!!00').toThrow('Expected a number, got "X?ZZ!!00" on line 3')
+})
+
+it('should throw when a record is longer than 128 characters', () => {
+  let [header, oldBalance, newBalance, trailer] = statement().split('\n')
+  let file = (oldBalance: string) => [header, oldBalance, newBalance, trailer].join('\n')
+
+  expect(() => parse(file(`${oldBalance.padEnd(128)}EXTRA`))).toThrow(
+    'Expected at most 128 characters, got 133 on line 2'
+  )
+  expect(parse(file(`${oldBalance.padEnd(128)}   `))).toEqual(parse(file(oldBalance)))
+})
+
+it('should count the blank lines at the start of the file in the line numbers', () => {
+  let [header, oldBalance, newBalance, trailer] = statement().split('\n')
+  let invalid = `${oldBalance.slice(0, 43)}X${oldBalance.slice(44)}`
+
+  expect(() => parse(['', '  ', header, invalid, newBalance, trailer].join('\n'))).toThrow(
+    'Expected a number, got "X00000004004100" on line 4'
+  )
+  expect(() => parse(['\r', header, '', invalid, newBalance, trailer].join('\n'))).toThrow(
+    'on line 4'
+  )
 })
 
 it('should throw when a value in a structured communication is invalid', () => {
