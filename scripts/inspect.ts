@@ -30,6 +30,9 @@ type Format = (typeof FORMATS)[number]
 
 const CSV_PRESETS: Preset[] = Object.values(presets.be).map((bank) => bank.csv)
 
+// How far down a CSV preset's header can be. Belfius writes 12 lines of filters above it.
+const HEADER_LINES = 50
+
 const MT940_PRESETS = [
   mt940Preset('intl/bunq/mt940', bunq),
   mt940Preset('intl/revolut/mt940', revolut),
@@ -107,10 +110,12 @@ for (let file of positionals) {
   try {
     // pnpm runs scripts from the root of the package, `INIT_CWD` is where the command was executed
     let bytes = readFileSync(path.resolve(process.env.INIT_CWD ?? '.', file))
-    results.push({ file, ...detect(path.basename(file), csv.decode(bytes)) })
+    results.push({ file, ...detect(path.basename(file), decode(bytes)) })
   } catch (error) {
     process.exitCode = 1
-    console.error(`${bad('✗')} ${bold(file)}\n  ${bad(message(error).replaceAll('\n', '\n  '))}\n`)
+    console.error(
+      `${bad('✗')} ${bold(file)}\n  ${bad(escape(message(error)).replaceAll('\n', '\n  '))}\n`
+    )
   }
 }
 
@@ -131,9 +136,32 @@ if (values.json) {
 } else {
   for (let { file, ...result } of results) {
     console.log(`${good('✓')} ${bold(file)}`)
-    print(resultNodes(result))
+    print(resultNodes(escape(result)))
     console.log()
   }
+}
+
+// XML can be UTF-16, which its byte order mark says. The other formats are UTF-8 or Windows-1252.
+function decode(bytes: Uint8Array) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes)
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes)
+  return csv.decode(bytes)
+}
+
+// Text from the file is shown with its control characters escaped, so a description can't clear the
+// terminal or style what comes after it, as `\x1b[2J` would
+function escape<T>(value: T): T {
+  if (typeof value === 'string') {
+    return value.replace(
+      /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+    ) as T
+  }
+  if (Array.isArray(value)) return value.map(escape) as T
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, escape(item)])) as T
+  }
+  return value
 }
 
 function detect(name: string, text: string): Result {
@@ -226,13 +254,18 @@ function readMT940(text: string, forced: (typeof MT940_PRESETS)[number] | undefi
 }
 
 function readCsv(name: string, text: string, forced: Preset | undefined): Result {
+  let errors: string[] = []
   let matches = forced
     ? [{ preset: forced, table: csv.parse(text, forced.options), filename: false }]
     : CSV_PRESETS.flatMap((preset) => {
+        // Only a preset whose header is in the file reads every row, and its errors are kept: a file
+        // of a known bank that doesn't parse shouldn't be guessed instead
+        if (!preset.match.headers.some((header) => hasHeader(text, header, preset))) return []
         let table: csv.Table
         try {
           table = csv.parse(text, preset.options)
-        } catch {
+        } catch (error) {
+          errors.push(`${preset.id} matches the header, but: ${message(error)}`)
           return []
         }
         if (!preset.match.headers.some((header) => sameCells(header, table.header))) return []
@@ -263,6 +296,8 @@ function readCsv(name: string, text: string, forced: Preset | undefined): Result
     }
   }
 
+  if (errors.length > 0) throw new Error(errors.join('\n'))
+
   let guess = csv.guess(text)
   let table = csv.parse(text, guess.options)
   return {
@@ -278,6 +313,28 @@ function readCsv(name: string, text: string, forced: Preset | undefined): Result
     parsed: table,
     statements: statementsOrError(() => csv.toStatements(table, options)),
   }
+}
+
+// Whether one of the first lines is the header. Banks don't quote a delimiter or a line break in their
+// header, so splitting the line is enough to tell, before `csv.parse` reads every row.
+function hasHeader(text: string, header: string[], { options }: Preset) {
+  let start = 0
+  for (let n = 0; n < HEADER_LINES && start < text.length; n++) {
+    let end = start
+    while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end++
+    let cells = text
+      .slice(start, end)
+      .split(options.delimiter)
+      .map((cell) => {
+        let trimmed = cell.trim()
+        return trimmed.startsWith('"') && trimmed.endsWith('"')
+          ? trimmed.slice(1, -1).trim()
+          : trimmed
+      })
+    if (sameCells(header, cells)) return true
+    start = text[end] === '\r' && text[end + 1] === '\n' ? end + 2 : end + 1
+  }
+  return false
 }
 
 function sameCells(a: string[], b: string[]) {
@@ -307,6 +364,20 @@ function checked(
       complete = false
       continue
     }
+
+    // Amounts in different currencies can't be added up
+    let currencies = new Set([
+      opening.currency,
+      closing.currency,
+      ...statement.transactions.map(({ currency }) => currency),
+    ])
+    if (currencies.size > 1) {
+      problems.push(
+        `statement ${i + 1} can't be checked: its balances and transactions are in ${[...currencies].join(', ')}`
+      )
+      continue
+    }
+
     let expected = statement.transactions.reduce(
       (total, { amount }) => total + amount,
       opening.amount
