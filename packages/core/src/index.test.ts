@@ -37,6 +37,17 @@ it.each([
   expect(() => parseDecimalAmount(value, { decimal })).toThrow()
 })
 
+it('should only quote the start of an amount or a date in an error', () => {
+  let value = `1${'0'.repeat(200)}x`
+
+  expect(() => parseDecimalAmount(value, { decimal: ',' })).toThrow(
+    `Expected an amount, got "1${'0'.repeat(39)}…"`
+  )
+  expect(() => parseDate(value, { order: 'DMY', separator: '/' })).toThrow(
+    `Expected a date like DD/MM/YYYY, got "1${'0'.repeat(39)}…"`
+  )
+})
+
 it('should parse every amount the way a bank formats it', () => {
   fc.assert(
     fc.property(
