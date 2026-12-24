@@ -47,6 +47,11 @@ function parseStatement(records: Line[]) {
   // The last movement, this can be a detail of another movement
   let current: Movement | null = null
 
+  // The last movement or information record, these share their detail numbers
+  let previous: { sequence: string; detail_sequence: string } | null = null
+
+  let previousOrder = -1
+
   // Movements and information records are split in multiple parts. Part 1 is always present, parts 2
   // and 3 are optional but directly follow the previous part.
   let position = 0
@@ -66,6 +71,15 @@ function parseStatement(records: Line[]) {
     return line
   }
 
+  // Adds the line number to errors about the contents of a record
+  function read<T>(lineNumber: number, parseRecord: () => T) {
+    try {
+      return parseRecord()
+    } catch (error) {
+      throw new Error(`${(error as Error).message} on line ${lineNumber}`, { cause: error })
+    }
+  }
+
   for (; position < records.length; position++) {
     let { line, lineNumber } = records[position]
 
@@ -73,27 +87,38 @@ function parseStatement(records: Line[]) {
       throw new Error(`Unexpected record after the trailer record on line ${lineNumber}`)
     }
 
+    // Only movements, information records and free communications can be repeated
+    let order = RECORD_ORDER[line[0]]
+    if (order < previousOrder || (order === previousOrder && !/[234]/.test(line[0]))) {
+      throw new Error(`Duplicate or misplaced record on line ${lineNumber}`)
+    }
+    previousOrder = order
+
     // Movement and information records consist of multiple parts
     switch (line[0] === '2' || line[0] === '3' ? line.slice(0, 2) : line[0]) {
       // 0 = header record
       case '0': {
-        header = parseHeader(line)
+        header = read(lineNumber, () => parseHeader(line))
         break
       }
 
       // 1 = old balance
       case '1': {
-        oldBalance = parseOldBalance(line)
+        oldBalance = read(lineNumber, () => parseOldBalance(line))
         break
       }
 
       // 2 = movement
       case '21': {
-        let previous: Movement | null = current
+        let part2 = takePart('22')
+        let part3 = takePart('23')
         current = {
-          ...parseMovement(line, takePart('22'), takePart('23')),
+          ...read(lineNumber, () => parseMovement(line, part2, part3)),
           information: [],
           details: [],
+        }
+        if (previous !== null && !isNext(previous, current)) {
+          throw new Error(`Duplicate or misplaced movement on line ${lineNumber}`)
         }
 
         let parent = movements.at(-1)
@@ -113,36 +138,50 @@ function parseStatement(records: Line[]) {
         } else {
           movements.push(current)
         }
+        previous = current
         break
       }
 
       // 3 = additional information about the movement that precedes it
       case '31': {
-        let information = parseInformation(line, takePart('32'), takePart('33'))
+        let part2 = takePart('32')
+        let part3 = takePart('33')
+        let information = read(lineNumber, () => parseInformation(line, part2, part3))
         if (information.sequence !== current?.sequence) {
           throw new Error(
             `Information record on line ${lineNumber} does not belong to the previous movement`
           )
         }
+        if (current.information.at(-1)?.detail_sequence === information.detail_sequence) {
+          throw new Error(`Duplicate information record on line ${lineNumber}`)
+        }
         current.information.push(information)
+        previous = information
         break
       }
 
       // 8 = new balance
       case '8': {
-        newBalance = parseNewBalance(line)
+        newBalance = read(lineNumber, () => parseNewBalance(line))
         break
       }
 
       // 4 = free communication
       case '4': {
-        let communication = parseFreeCommunication(line)
+        let communication = read(lineNumber, () => parseFreeCommunication(line))
+        let last = communication
 
         // The link code is also set when a different free communication is following, only the ones
         // with the same sequence number belong together.
         while (records[position + 1]?.line.startsWith(`4 ${communication.sequence}`)) {
           position += 1
-          communication.text += parseFreeCommunication(records[position].line).text
+          let { line, lineNumber } = records[position]
+          let next = read(lineNumber, () => parseFreeCommunication(line))
+          if (!isNext(last, next)) {
+            throw new Error(`Duplicate or misplaced free communication on line ${lineNumber}`)
+          }
+          communication.text += next.text
+          last = next
         }
 
         communication.text = communication.text.trim().replace(/\s{2,}/g, ' ')
@@ -152,7 +191,7 @@ function parseStatement(records: Line[]) {
 
       // 9 = trailer record
       case '9': {
-        trailer = parseTrailer(line)
+        trailer = read(lineNumber, () => parseTrailer(line))
         break
       }
 
@@ -165,6 +204,10 @@ function parseStatement(records: Line[]) {
   let firstLine = records[0].lineNumber
   if (header === null) throw new Error(`Missing header record in statement on line ${firstLine}`)
   if (oldBalance === null) throw new Error(`Missing old balance in statement on line ${firstLine}`)
+  // Only an empty file doesn't have a new balance
+  if (newBalance === null && (movements.length > 0 || freeCommunications.length > 0)) {
+    throw new Error(`Missing new balance in statement on line ${firstLine}`)
+  }
   if (trailer === null) throw new Error(`Missing trailer record in statement on line ${firstLine}`)
 
   return {
@@ -180,6 +223,15 @@ function parseStatement(records: Line[]) {
     free_communications: freeCommunications,
     trailer,
   }
+}
+
+// Sequence and detail numbers start again after 9999
+function isNext(
+  previous: { sequence: string; detail_sequence: string },
+  next: { sequence: string; detail_sequence: string }
+) {
+  let key: keyof typeof next = previous.sequence === next.sequence ? 'detail_sequence' : 'sequence'
+  return Number(next[key]) > Number(previous[key]) || previous[key] === '9999'
 }
 
 // Header record 0
@@ -223,7 +275,7 @@ function parseHeader(line: string) {
     related_reference: stream.text(16),
 
     // Version code = 2
-    version: stream.skip(7).number(1),
+    version: parseNumber(stream.skip(7).take(1)),
   }
 }
 
@@ -366,12 +418,12 @@ function parseMovement(line: string, optionalPart2: string | null, optionalPart3
     // Starts at 0001 and is increased by 1 for each movement record referring to another movement
     // on the daily statement of account. If there are more than 9,999 transactions, the number goes
     // up to 0000 and then 0001.
-    sequence: line.slice(2, 6),
+    sequence: parseDigits(line.slice(2, 6)),
 
     // Detail number starts at 0000 and is increased by 1 for each movement record for the same
     // continuous sequence number. If there are more than 9,999 details relating to one single
     // transaction, the number goes up to 0000 and then 0001.
-    detail_sequence: line.slice(6, 10),
+    detail_sequence: parseDigits(line.slice(6, 10)),
 
     // Reference number of the bank
     //
@@ -484,10 +536,10 @@ function parseInformation(
   return {
     // Continuous sequence number: must be identical to the continuous sequence number of the
     // movement record to which the information record refers.
-    sequence: line.slice(2, 6),
+    sequence: parseDigits(line.slice(2, 6)),
 
     // Detail number
-    detail_sequence: line.slice(6, 10),
+    detail_sequence: parseDigits(line.slice(6, 10)),
 
     // Reference number added by the bank: must be identical to the reference number of the movement
     // record to which the information record refers.
@@ -541,11 +593,11 @@ function parseFreeCommunication(line: string) {
   return {
     // Continuous sequence number: starts at 0001 and is increased by 1 for each record referring to
     // another 'free communication'
-    sequence: line.slice(2, 6),
+    sequence: parseDigits(line.slice(2, 6)),
 
     // Detail number: starts at 0000 and is increased by 1 for each record of the same 'free
     // communication'
-    detail_sequence: line.slice(6, 10),
+    detail_sequence: parseDigits(line.slice(6, 10)),
 
     // Text of the free communication
     text: line.slice(32, 112),
@@ -556,21 +608,21 @@ function parseFreeCommunication(line: string) {
 function parseTrailer(line: string) {
   return {
     // Number of records 1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 and 8
-    number_of_records: Number(line.slice(16, 22)),
+    number_of_records: parseNumber(line.slice(16, 22)),
 
     // Debit movement
     //
     // Sum of the amounts in type 2 records with detail number 0000
     // 12 pos. + 3 decimals
     /** Whole number in thousandths, e.g.: `17752120` is 17752.120 */
-    debit_amount: Number(line.slice(22, 37)),
+    debit_amount: parseNumber(line.slice(22, 37)),
 
     // Credit movement:
     //
     // Sum of the amounts in type 2 records with detail number 0000
     // 12 pos. + 3 decimals
     /** Whole number in thousandths, e.g.: `17752120` is 17752.120 */
-    credit_amount: Number(line.slice(37, 52)),
+    credit_amount: parseNumber(line.slice(37, 52)),
 
     // Multiple file code:
     //
@@ -688,7 +740,7 @@ function parseCommunicationDetail(line: string, type: string) {
              * Whole number in thousandths, e.g.: `-9680` is -9.680. Negative amounts are debits.
              */
             amount: parseSignedAmount(
-              stream.take(12 + 3),
+              stream.text(12 + 3) || '0',
               // Sign of the amount
               //
               // 0 = Credit
@@ -1695,6 +1747,16 @@ function parseCommunicationMovement(line: string, type: string) {
   }
 }
 
+function parseDigits(input: string) {
+  if (!/^\d+$/.test(input)) throw new Error(`Expected a number, got "${input}"`)
+  return input
+}
+
+function parseNumber(input: string) {
+  // `Number` is too forgiving on its own. E.g.: `Number('')` is `0` and `Number('X')` is `NaN`
+  return Number(parseDigits(input))
+}
+
 // Amounts are whole numbers in thousandths, because adding decimal numbers results in rounding errors.
 // E.g.: `0.1 + 0.2` is `0.30000000000000004`
 //
@@ -1703,11 +1765,11 @@ function parseCommunicationMovement(line: string, type: string) {
 function parseSignedAmount(digits: string, sign: string) {
   switch (sign) {
     case '0': {
-      return Number(digits)
+      return parseNumber(digits)
     }
     case '1': {
-      // Not `-Number(digits)`, because that results in `-0` when there is no amount
-      return 0 - Number(digits)
+      // Not `-parseNumber(digits)`, because that results in `-0` when there is no amount
+      return 0 - parseNumber(digits)
     }
     default: {
       throw new Error(`Unknown sign: "${sign}"`)
@@ -1723,41 +1785,43 @@ function parseOptionalDate(input: string) {
 // Date formats:
 function parseDate(input: string) {
   let stream = new StringStream(input)
+  let day = stream.take(2)
+  let month = stream.take(2)
+  let date: Date
 
   switch (input.length) {
     // DDMMYY
     case 6: {
-      let day = stream.take(2)
-      let month = stream.take(2)
-      let year = stream.take(2)
-
-      return new Date(`${CENTURY}${year}-${month}-${day}`)
+      date = new Date(`${CENTURY}${stream.take(2)}-${month}-${day}`)
+      break
     }
 
     // DDMMYYYY
     case 8: {
-      let day = stream.take(2)
-      let month = stream.take(2)
-      let year = stream.take(4)
-
-      return new Date(`${year}-${month}-${day}`)
+      date = new Date(`${stream.take(4)}-${month}-${day}`)
+      break
     }
 
     // DDMMYYHHMM
     case 10: {
-      let day = stream.take(2)
-      let month = stream.take(2)
-      let year = stream.take(2)
-      let hour = stream.take(2)
-      let minute = stream.take(2)
-
       // Explicitly in UTC, because the date-only formats above are parsed as UTC as well
-      return new Date(`${CENTURY}${year}-${month}-${day}T${hour}:${minute}:00Z`)
+      date = new Date(
+        `${CENTURY}${stream.take(2)}-${month}-${day}T${stream.take(2)}:${stream.take(2)}:00Z`
+      )
+      break
     }
 
     default:
       throw new Error(`Unknown date format: ${input}`)
   }
+
+  // `Date` is too forgiving: it accepts some dates with blanks, and dates that don't exist can end up in
+  // the next month. E.g.: February 31st becomes March 3rd
+  if (!/^\d+$/.test(input) || Number.isNaN(date.getTime()) || date.getUTCDate() !== Number(day)) {
+    throw new Error(`Expected a date, got "${input}"`)
+  }
+
+  return date
 }
 
 // Reads consecutive zones of a fixed length
@@ -1790,11 +1854,12 @@ class StringStream {
       .join('\n')
   }
 
-  // Numeric zone, optionally with decimals. An unused zone is `0`.
+  // Numeric zone, optionally with decimals. An unused zone is `0`: it should contain zeros, but blanks
+  // are accepted as well.
   //
   // E.g.: `12 pos N (4 + 8)` in the specification is `number(4, 8)`
   number(integers: number, decimals = 0) {
-    return Number(this.take(integers + decimals)) / 10 ** decimals
+    return parseNumber(this.text(integers + decimals) || '0') / 10 ** decimals
   }
 
   // Amount with 3 decimals, as a whole number in thousandths
@@ -2383,6 +2448,8 @@ function writeDate(date: Date | null, length: 6 | 8 | 10) {
 const CENTURY = Math.floor(new Date().getFullYear() / 100)
 
 const UNKNOWN = '<Unknown>'
+
+const RECORD_ORDER: Record<string, number> = { 0: 0, 1: 1, 2: 2, 3: 2, 8: 3, 4: 4, 9: 5 }
 
 const FAMILIES: Record<string, string> = {
   '01': 'Domestic or local SEPA credit transfers',
