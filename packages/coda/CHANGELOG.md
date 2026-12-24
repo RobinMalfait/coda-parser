@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `toStatements`, which maps parsed statements to the shared `Statement` and `Transaction` types of `@robinmalfait/bank-statement-core`, with the IBAN of the account and the counterparty
+- Add `sniff`, which tells whether a text looks like a CODA file without parsing it
+
 ### Changed
 
 - The package is now published as `@robinmalfait/coda-parser`. `coda-parser` gets no new versions
@@ -15,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - import { parse } from 'coda-parser'
 + import { parse } from '@robinmalfait/coda-parser'
 ```
+
+- Depend on `@robinmalfait/bank-statement-core`
 
 ## [1.0.1] - 2026-12-24
 
