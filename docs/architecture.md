@@ -3,8 +3,8 @@
 ```
 packages/coda             coda-parser: Belgian CODA statements, read and written
 packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements (empty for now)
-packages/bank-statements  @robinmalfait/bank-statements: reads any export, detects its format and
-                          bank, and holds the presets (empty for now)
+packages/bank-statements  @robinmalfait/bank-statements: everything in one package. Reads any
+                          export, holds the presets and re-exports every parser (empty for now)
 packages/core             @robinmalfait/bank-statement-core: the shared types and helpers (added
                           once a second package needs them)
 ```
@@ -18,6 +18,17 @@ Parsers for anything else belong elsewhere.
 `core` depends on nothing. A format parser depends on `core` only. `bank-statements` depends on the
 format parsers and `core`. So a parser can be used on its own, and installing `coda-parser` doesn't
 pull in CAMT.
+
+`bank-statements` is also the one package to install for everything. It re-exports every parser,
+such as `import { coda, camt } from '@robinmalfait/bank-statements'`, and the core types. It depends
+on the other packages instead of bundling their code, so an app that also installs `coda-parser`
+gets one copy of it. `read` takes the formats to try as an option, all of them by default, so a
+bundler leaves out the parsers an app doesn't pass.
+
+The packages have no runtime dependencies outside this repository. XML, for CAMT and the inside of
+an XLSX export, is read with a small reader of our own, because the parsers can't rely on the
+browser's `DOMParser` and only need elements, attributes and text. ZIP files are unpacked with
+`DecompressionStream`, which every browser, Node, Bun and Deno has.
 
 - **A format parser** reads one format the way its specification describes it, and nothing else. It
   keeps every field the specification has, in its own types, and throws on what the specification
