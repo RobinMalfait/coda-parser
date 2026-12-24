@@ -721,3 +721,384 @@ it.each(Object.entries(layouts))(
     )
   }
 )
+
+// Replaces the zone at a 1-based position from the specification
+function replace(line: string, position: number, value: string) {
+  return line.slice(0, position - 1) + value + line.slice(position - 1 + value.length)
+}
+
+let zoneAt = (line: string, position: number, length: number) =>
+  line.slice(position - 1, position - 1 + length)
+
+// The records of movements and information, with their part 2 and 3
+let isMovementOrInformation = (line: string) => line[0] === '2' || line[0] === '3'
+
+it('should throw on a record longer than 128 characters, unless the rest is blank', async () => {
+  await fc.assert(
+    fc.property(
+      statement,
+      fc.nat(),
+      fc.string({ minLength: 1, maxLength: 10 }).filter((rest) => !/[\r\n]/.test(rest)),
+      ({ lines }, n, rest) => {
+        let i = n % lines.length
+        let file = lines.with(i, lines[i] + rest).join('\n')
+
+        if (rest.trim() === '') {
+          expect(parse(file)).toEqual(parse(lines.join('\n')))
+        } else {
+          expect(() => parse(file)).toThrow(
+            `Expected at most 128 characters, got ${128 + rest.length} on line ${i + 1}`
+          )
+        }
+      }
+    )
+  )
+})
+
+it('should throw on a header of another version or application', async () => {
+  let zone = fc.oneof(
+    fc.record({
+      name: fc.constant('zeros'),
+      position: fc.constant(2),
+      expected: fc.constant('0000'),
+      value: fc.stringMatching(/^[0-9A-Z ]{4}$/),
+    }),
+    fc.record({
+      name: fc.constant('application code'),
+      position: fc.constant(15),
+      expected: fc.constant('05'),
+      value: fc.stringMatching(/^[0-9A-Z ]{2}$/),
+    }),
+    fc.record({
+      name: fc.constant('version code'),
+      position: fc.constant(128),
+      expected: fc.constant('2'),
+      value: fc.stringMatching(/^[0-9A-Z ]$/),
+    })
+  )
+
+  await fc.assert(
+    fc.property(
+      statement,
+      zone.filter(({ value, expected }) => value !== expected),
+      ({ lines }, { name, position, expected, value }) => {
+        let file = lines.with(0, replace(lines[0], position, value)).join('\n')
+        expect(() => parse(file)).toThrow(
+          `Expected the ${name} to be ${expected}, got "${value}" on line 1`
+        )
+      }
+    )
+  )
+})
+
+it('should throw on a transaction code or account structure that is not a number', async () => {
+  let notADigit = fc.constantFrom(' ', 'X', '?', '-', '.')
+
+  await fc.assert(
+    fc.property(
+      statement.filter(({ lines }) => lines.some((line) => line.startsWith('21'))),
+      fc.nat(),
+      fc.nat({ max: 7 }),
+      notADigit,
+      ({ lines }, n, offset, char) => {
+        // Transaction code: positions 54-61 of record 2.1, and 32-39 of record 3.1
+        let indexes = lines.flatMap((line, i) => (/^[23]1/.test(line) ? [i] : []))
+        let i = indexes[n % indexes.length]
+        let position = lines[i][0] === '2' ? 54 : 32
+        let line = replace(lines[i], position + offset, char)
+
+        expect(() => parse(lines.with(i, line).join('\n'))).toThrow(
+          `Expected a number, got "${zoneAt(line, position, 8)}" on line ${i + 1}`
+        )
+      }
+    )
+  )
+
+  await fc.assert(
+    fc.property(statement, notADigit, ({ lines }, char) => {
+      // Account structure: position 2 of record 1
+      expect(() => parse(lines.with(1, replace(lines[1], 2, char)).join('\n'))).toThrow(
+        `Expected a number, got "${char}" on line 2`
+      )
+    })
+  )
+})
+
+it('should count blank lines at the start of the file in the line numbers', async () => {
+  await fc.assert(
+    fc.property(
+      statement,
+      fc.array(fc.constantFrom('', ' ', '\t', '\r', '  \r'), { minLength: 1, maxLength: 5 }),
+      ({ lines }, blanks) => {
+        // The old balance: positions 44-58
+        let file = [...blanks, lines[0], replace(lines[1], 44, 'X'), ...lines.slice(2)]
+        expect(() => parse(file.join('\n'))).toThrow(new RegExp(`on line ${blanks.length + 2}$`))
+      }
+    )
+  )
+})
+
+it('should throw when a next code does not match the parts that follow', async () => {
+  await fc.assert(
+    fc.property(
+      statement.filter(({ lines }) => lines.some(isMovementOrInformation)),
+      fc.nat(),
+      ({ lines }, n) => {
+        let indexes = lines.flatMap((line, i) => (isMovementOrInformation(line) ? [i] : []))
+        let i = indexes[n % indexes.length]
+
+        // Next code: position 126
+        let code = lines[i][125]
+        let flipped = code === '1' ? '0' : '1'
+        let file = lines.with(i, replace(lines[i], 126, flipped)).join('\n')
+
+        expect(() => parse(file)).toThrow(
+          `Expected the next code to be ${code}, got "${flipped}" on line ${i + 1}`
+        )
+      }
+    )
+  )
+})
+
+it('should throw on a statement after the last file', async () => {
+  await fc.assert(
+    fc.property(fc.array(statement, { minLength: 2, maxLength: 3 }), fc.nat(), (statements, n) => {
+      // Multiple file code: position 128 of the trailer, 2 = last file
+      let last = n % (statements.length - 1)
+      let files = statements.map(({ lines }, i) =>
+        lines
+          .with(
+            -1,
+            replace(lines.at(-1)!, 128, i === last || i === statements.length - 1 ? '2' : '1')
+          )
+          .join('\n')
+      )
+      let header = statements
+        .slice(0, last + 1)
+        .reduce((total, { lines }) => total + lines.length, 1)
+
+      expect(() => parse(files.join('\n'))).toThrow(
+        `Expected the end of the file after the last file, got a header record on line ${header}`
+      )
+    })
+  )
+})
+
+it('should throw on a detail without its total, which the totals and balances leave out', async () => {
+  await fc.assert(
+    fc.property(
+      statement.filter(
+        ({ expected }) =>
+          expected.balance.new !== null &&
+          expected.movements.some((movement) => movement.details.length === 0)
+      ),
+      fc.nat(),
+      ({ lines, expected }, n) => {
+        let candidates = expected.movements.filter((movement) => movement.details.length === 0)
+        let { sequence } = candidates[n % candidates.length]
+
+        // A bank that writes the movement as a detail (detail number 0001 instead of 0000) also
+        // leaves it out of the trailer and the new balance
+        let signed = (sign: string, zone: string) => (sign === '1' ? -1 : 1) * Number(zone)
+        let zone = (value: number) => `${Math.abs(value)}`.padStart(15, '0')
+        let first = lines.findIndex((line) => line.startsWith(`21${sequence}0000`))
+        let amount = signed(lines[first][31], zoneAt(lines[first], 33, 15))
+        let file = lines.map((line) => {
+          // Not a separate application, where a detail can come without its total
+          if (line[0] === '0') return replace(line, 84, '00000')
+          if (line[0] === '2' && zoneAt(line, 3, 8) === `${sequence}0000`) {
+            return replace(line, 7, '0001')
+          }
+          if (line[0] === '8') {
+            let balance = signed(line[41], zoneAt(line, 43, 15)) - amount
+            return replace(line, 42, (balance < 0 ? '1' : '0') + zone(balance))
+          }
+          if (line[0] === '9') {
+            let position = amount < 0 ? 23 : 38
+            return replace(
+              line,
+              position,
+              zone(Number(zoneAt(line, position, 15)) - Math.abs(amount))
+            )
+          }
+          return line
+        })
+
+        expect(() => parse(file.join('\n'))).toThrow(
+          `Expected the total of the detail on line ${first + 1}`
+        )
+      }
+    )
+  )
+})
+
+it('should throw when the detail numbers of information records do not go up', async () => {
+  // The index after record 3.1 at `i` and its parts 3.2 and 3.3
+  let end = (lines: string[], i: number) => {
+    let j = i + 1
+    while (lines[j]?.[0] === '3' && lines[j][1] !== '1') j++
+    return j
+  }
+
+  // Two information records of the same movement, one directly after the other
+  let pairs = (lines: string[]) =>
+    lines.flatMap((line, i) => {
+      let j = end(lines, i)
+      return line.startsWith('31') && lines[j]?.startsWith(`31${zoneAt(line, 3, 4)}`)
+        ? [[i, j]]
+        : []
+    })
+
+  await fc.assert(
+    fc.property(
+      statement.filter(({ lines }) => pairs(lines).length > 0),
+      fc.nat(),
+      ({ lines }, n) => {
+        let candidates = pairs(lines)
+        let [i, j] = candidates[n % candidates.length]
+        let first = zoneAt(lines[i], 7, 4)
+        let second = zoneAt(lines[j], 7, 4)
+
+        // Swap the detail numbers (positions 7-10) of all parts of both records
+        let file = lines.map((line, k) => {
+          if (k >= i && k < j) return replace(line, 7, second)
+          if (k >= j && k < end(lines, j)) return replace(line, 7, first)
+          return line
+        })
+
+        expect(() => parse(file.join('\n'))).toThrow(
+          `Duplicate or misplaced information record on line ${j + 1}`
+        )
+      }
+    )
+  )
+})
+
+it('should only quote the record identification of an unexpected record', async () => {
+  await fc.assert(
+    fc.property(
+      statement,
+      fc.constantFrom('5', '6', '7', 'A', 'X'),
+      fc.stringMatching(/^[A-Z0-9 ]{0,127}$/),
+      ({ lines }, type, rest) => {
+        let line = `${type}${rest}`.padEnd(128)
+        let file = [lines[0], lines[1], line, ...lines.slice(2)].join('\n')
+        expect(() => parse(file)).toThrow(
+          new RegExp(`^Unexpected record "${line.slice(0, 2)}" on line 3$`)
+        )
+      }
+    )
+  )
+})
+
+it('should stringify free communications whose detail number starts again after 9999', async () => {
+  await fc.assert(
+    fc.property(
+      statement.filter(({ expected }) => expected.balance.new !== null),
+      fc.oneof(digits(4), fc.constantFrom('9998', '9999')),
+      // Longer than one record of 80 characters, so the detail number goes up
+      fc.stringMatching(/^[A-Z0-9]{81,240}$/),
+      ({ lines }, detail, text) => {
+        let [result] = parse(lines.join('\n'))
+        let free = [{ sequence: '0001', detail_sequence: detail, text }]
+        let [{ free_communications }] = parse(stringify([{ ...result, free_communications: free }]))
+        expect(free_communications).toEqual(free)
+      }
+    )
+  )
+})
+
+it('should not stringify free communications without a new balance', async () => {
+  await fc.assert(
+    fc.property(statement, text(80).filter(Boolean), ({ lines }, text) => {
+      let [result] = parse(lines.join('\n'))
+      let free = [{ sequence: '0001', detail_sequence: '0000', text }]
+      expect(() =>
+        stringify([
+          {
+            ...result,
+            balance: { ...result.balance, new: null },
+            movements: [],
+            free_communications: free,
+          },
+        ])
+      ).toThrow('Expected a new balance before the free communications')
+    })
+  )
+})
+
+it('should only stringify the 4 lines that communications 002, 004 and 005 have', async () => {
+  await fc.assert(
+    fc.property(
+      statement.filter(({ expected }) => expected.movements[0]?.information.length > 0),
+      fc.constantFrom(2 as const, 4 as const, 5 as const),
+      fc.array(fc.stringMatching(/^[A-Z0-9]{1,35}$/), { minLength: 1, maxLength: 6 }),
+      ({ lines }, code, values) => {
+        let [result] = parse(lines.join('\n'))
+        let [movement] = result.movements
+        let communication = {
+          type: 'structured' as const,
+          code,
+          code_description: '',
+          value: values.join('\n'),
+        }
+        let changed = {
+          ...result,
+          movements: [
+            {
+              ...movement,
+              information: [{ ...movement.information[0], communication }],
+            },
+            ...result.movements.slice(1),
+          ],
+        }
+
+        if (values.length > 4) {
+          expect(() => stringify([changed])).toThrow(
+            `Expected at most 4 lines, got ${values.length}`
+          )
+        } else {
+          let [{ movements }] = parse(stringify([changed]))
+          expect(movements[0].information[0].communication).toMatchObject({
+            code,
+            value: communication.value,
+          })
+        }
+      }
+    )
+  )
+})
+
+// ISO 11649: with every letter written as a number (A = 10, …, Z = 35), the reference with `RF` and
+// its check digits moved to the end leaves 1 when divided by 97
+function creditorReference(body: string) {
+  let number = BigInt([...`${body}RF00`].map((char) => parseInt(char, 36)).join(''))
+  return `RF${`${98n - (number % 97n)}`.padStart(2, '0')}${body}`
+}
+
+it('should map an RF creditor reference with spaces or lowercase letters to its electronic form', async () => {
+  await fc.assert(
+    fc.property(
+      statement.filter(({ expected }) => expected.movements.length > 0),
+      fc.stringMatching(/^[A-Z0-9]{1,16}$/),
+      fc.boolean(),
+      ({ lines }, body, lowercase) => {
+        let reference = creditorReference(body)
+        // On paper, a reference is written in groups of 4 characters
+        let printed = reference.match(/.{1,4}/g)!.join(' ')
+        if (lowercase) printed = printed.toLowerCase()
+
+        // Structured communication 100 in the communication zone of record 2.1 (positions 62-115)
+        let i = lines.findIndex((line) => line.startsWith('21'))
+        let line = replace(lines[i], 62, `1${`100${printed}`.padEnd(53)}`)
+        let [statement] = toStatements(parse(lines.with(i, line).join('\n')))
+
+        expect(statement.transactions[0].communication).toEqual({
+          type: 'structured',
+          scheme: 'RF',
+          reference,
+        })
+      }
+    )
+  )
+})
