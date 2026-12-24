@@ -293,3 +293,62 @@ it('throws its own error on anything else', async () => {
     })
   )
 })
+
+// Code that walks the result recursively runs out of stack on a deep enough file, so the reader
+// stops at 256 levels. Declarations on the way down don't change that.
+it('reads elements nested up to 256 deep, and refuses deeper ones', async () => {
+  let declaration = fc.constantFrom('', ' xmlns="urn:a"', ' xmlns:p="urn:b"', ' xmlns:q="urn:c"')
+
+  await fc.assert(
+    fc.property(
+      fc
+        .integer({ min: 1, max: 600 })
+        .chain((depth) => fc.array(declaration, { minLength: depth, maxLength: depth })),
+      (declarations) => {
+        let xml =
+          declarations.map((declaration) => `<a${declaration}>`).join('') +
+          '</a>'.repeat(declarations.length)
+
+        if (declarations.length <= 256) {
+          let root = parse(xml)
+          expect(() => JSON.stringify(root)).not.toThrow()
+          expect(parse(stringify(root))).toEqual(root)
+        } else {
+          // The 257th start tag, after 256 of `<a` and `>` with their declaration
+          let column =
+            declarations.slice(0, 256).reduce((total, it) => total + it.length + 3, 0) + 1
+          expect(() => parse(xml)).toThrowError(
+            new Error(
+              `Expected at most 256 nested elements, got another on line 1, column ${column}`
+            )
+          )
+        }
+      }
+    ),
+    { numRuns: 200 }
+  )
+})
+
+// Namespaces in XML reads the local part of a prefixed name as an `[4] NCName`, which starts with a
+// `[4] NameStartChar`. `0`, `-`, `.`, `·` and U+0301 are only `[4a] NameChar`s.
+it('reads a prefixed name only when its local part starts like a name', async () => {
+  let first = fc.constantFrom('a', 'Z', '_', 'é', '中', '𐀀', '0', '-', '.', '·', '́')
+  let isNameStart = (char: string) => !['0', '-', '.', '·', '́'].includes(char)
+
+  await fc.assert(
+    fc.property(first, name, fc.boolean(), (start, rest, onAttribute) => {
+      let local = start + rest
+      let xml = onAttribute
+        ? `<a xmlns:p="urn:p" p:${local}="1"/>`
+        : `<p:${local} xmlns:p="urn:p"/>`
+
+      if (isNameStart(start)) {
+        expect(() => parse(xml)).not.toThrow()
+      } else {
+        expect(() => parse(xml)).toThrowError(
+          `Expected a local name that starts with a letter or "_", got ${JSON.stringify(`p:${local}`)}`
+        )
+      }
+    })
+  )
+})

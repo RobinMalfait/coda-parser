@@ -948,3 +948,384 @@ describe.skipIf(process.env.CI)('the generators write valid statements', () => {
     expect(result.errors.map((error) => error.rawMessage)).toEqual([])
   })
 })
+
+// A camt.053.001.02 message with one statement, for the properties below
+function minimal(statement: string, createdAt = '2026-12-24T10:30:00') {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">${el(
+    'BkToCstmrStmt',
+    el('GrpHdr', value('MsgId', 'MSG-1'), value('CreDtTm', createdAt)),
+    `<Stmt><Id>STMT-1</Id><CreDtTm>2026-12-24T10:30:00</CreDtTm><Acct><Id><IBAN>BE68539007547034</IBAN></Id></Acct>${statement}</Stmt>`
+  )}</Document>`
+}
+
+// A whole number of thousandths as a decimal, without its sign, e.g. -12500 as "12.500"
+function decimal(thousandths: number) {
+  let absolute = Math.abs(thousandths)
+  return `${Math.trunc(absolute / 1000)}.${`${absolute % 1000}`.padStart(3, '0')}`
+}
+
+// A balance or an entry of a signed amount, a debit when it's negative. `debitZero` writes a zero
+// as a debit.
+function balance(type: string, thousandths: number, { currency = 'EUR', debitZero = false } = {}) {
+  return el(
+    'Bal',
+    el('Tp', el('CdOrPrtry', value('Cd', type))),
+    value('Amt', decimal(thousandths), ` Ccy="${currency}"`),
+    value('CdtDbtInd', thousandths < 0 || (thousandths === 0 && debitZero) ? 'DBIT' : 'CRDT'),
+    el('Dt', value('Dt', '2026-12-24'))
+  )
+}
+function ntry(thousandths: number, { status = 'BOOK', code = 'X', debitZero = false } = {}) {
+  return el(
+    'Ntry',
+    value('Amt', decimal(thousandths), ' Ccy="EUR"'),
+    value('CdtDbtInd', thousandths < 0 || (thousandths === 0 && debitZero) ? 'DBIT' : 'CRDT'),
+    value('Sts', status),
+    el('BkTxCd', el('Prtry', value('Cd', code)))
+  )
+}
+
+// Days in a month of the proleptic Gregorian calendar, as xs:date has it
+function daysInMonth(year: number, month: number) {
+  let leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  return [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+}
+
+// `Date.UTC` reads the years 0 to 99 as 1900 to 1999, and core allows the years 1000 to 9999
+it('reads a date only when it exists, from the year 1000 on', async () => {
+  await fc.assert(
+    fc.property(
+      fc.integer({ min: 0, max: 9999 }),
+      fc.integer({ min: 0, max: 13 }),
+      fc.integer({ min: 0, max: 32 }),
+      (year, month, day) => {
+        let date = `${`${year}`.padStart(4, '0')}-${`${month}`.padStart(2, '0')}-${`${day}`.padStart(2, '0')}`
+        let xml = minimal(balance('OPBD', 0).replace('2026-12-24', date))
+
+        if (
+          year >= 1000 &&
+          month >= 1 &&
+          month <= 12 &&
+          day >= 1 &&
+          day <= daysInMonth(year, month)
+        ) {
+          expect(parse(xml).statements[0].balances[0].date).toEqual({ type: 'date', date })
+        } else {
+          expect(() => parse(xml)).toThrowError(
+            new Error(
+              `Expected a date, got "${date}" in Document/BkToCstmrStmt/Stmt[1]/Bal[1]/Dt/Dt`
+            )
+          )
+        }
+      }
+    )
+  )
+})
+
+// XML Schema allows time zones from -14:00 to +14:00
+it('reads a time zone up to 14 hours', async () => {
+  await fc.assert(
+    fc.property(
+      fc.constantFrom('+', '-'),
+      fc.integer({ min: 0, max: 23 }),
+      fc.integer({ min: 0, max: 59 }),
+      (sign, hours, minutes) => {
+        let dateTime = `2026-12-24T10:30:00${sign}${`${hours}`.padStart(2, '0')}:${`${minutes}`.padStart(2, '0')}`
+        let xml = minimal(balance('OPBD', 0), dateTime)
+
+        if (hours * 60 + minutes <= 14 * 60) {
+          expect(parse(xml).group_header.created_at).toBe(dateTime)
+        } else {
+          expect(() => parse(xml)).toThrowError(
+            new Error(
+              `Expected a date and time, got "${dateTime}" in Document/BkToCstmrStmt/GrpHdr/CreDtTm`
+            )
+          )
+        }
+      }
+    )
+  )
+})
+
+// EntryStatus2Code, up to version 07
+it('reads only BOOK, PDNG and INFO as the status of an entry up to version 07', async () => {
+  let status = fc.oneof(fc.constantFrom('BOOK', 'PDNG', 'INFO'), fc.stringMatching(/^[A-Za-z]{4}$/))
+
+  await fc.assert(
+    fc.property(status, (status) => {
+      let xml = minimal(balance('OPBD', 0) + ntry(1000, { status }))
+
+      if (['BOOK', 'PDNG', 'INFO'].includes(status)) {
+        expect(parse(xml).statements[0].entries[0].status).toEqual({ type: 'code', value: status })
+      } else {
+        expect(() => parse(xml)).toThrowError(
+          new Error(
+            `Expected one of BOOK, PDNG, INFO, got "${status}" in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Sts`
+          )
+        )
+      }
+    })
+  )
+})
+
+// NumberAndSumOfTransactions2: TtlNetNtryAmt is a DecimalNumber, and its CdtDbtInd is optional
+it('reads a version 02 net amount with a sign or with a credit debit indicator', async () => {
+  let amounts = fc.array(fc.integer({ min: -(10 ** 9), max: 10 ** 9 }), { maxLength: 5 })
+
+  await fc.assert(
+    fc.property(amounts, fc.boolean(), (amounts, signed) => {
+      let net = amounts.reduce((total, amount) => total + amount, 0)
+      let totals = signed
+        ? value('TtlNetNtryAmt', `${net < 0 ? '-' : ''}${decimal(net)}`)
+        : value('TtlNetNtryAmt', decimal(net)) + value('CdtDbtInd', net < 0 ? 'DBIT' : 'CRDT')
+      let xml = minimal(
+        balance('OPBD', 0) +
+          el('TxsSummry', el('TtlNtries', totals)) +
+          amounts.map((amount) => ntry(amount)).join('')
+      )
+
+      expect(parse(xml).statements[0].summary?.total?.net).toEqual(
+        signed
+          ? { amount: net, credit_debit: null }
+          : { amount: Math.abs(net), credit_debit: net < 0 ? 'DBIT' : 'CRDT' }
+      )
+    })
+  )
+})
+
+// TotalsPerBankTransactionCode2: the entries with a bank transaction code, counted and added up
+it('throws when the totals for a bank transaction code don’t match its entries', async () => {
+  let codes = ['A', 'B', 'C']
+  let entries = fc.array(
+    fc.record({ amount: fc.integer({ min: 0, max: 10 ** 6 }), code: fc.constantFrom(...codes) }),
+    { maxLength: 6 }
+  )
+  let off = fc.oneof({ arbitrary: fc.constant(0), weight: 3 }, fc.integer({ min: 1, max: 3 }))
+
+  await fc.assert(
+    fc.property(
+      entries,
+      fc.array(fc.tuple(off, off), { minLength: 3, maxLength: 3 }),
+      (entries, offsets) => {
+        let groups = codes.map((code, i) => {
+          let found = entries.filter((entry) => entry.code === code)
+          let sum = found.reduce((total, entry) => total + entry.amount, 0)
+          let [count, amount] = offsets[i]
+          return el(
+            'TtlNtriesPerBkTxCd',
+            value('NbOfNtries', `${found.length + count}`),
+            value('Sum', decimal(sum + amount)),
+            el('BkTxCd', el('Prtry', value('Cd', code)))
+          )
+        })
+        let xml = minimal(
+          balance('OPBD', 0) +
+            el('TxsSummry', ...groups) +
+            entries.map((entry) => ntry(entry.amount, { code: entry.code })).join('')
+        )
+
+        let wrong = offsets.findIndex(([count, amount]) => count !== 0 || amount !== 0)
+        if (wrong === -1) {
+          expect(() => parse(xml)).not.toThrow()
+        } else {
+          let zone = offsets[wrong][0] !== 0 ? 'NbOfNtries' : 'Sum'
+          expect(() => parse(xml)).toThrowError(
+            new RegExp(
+              `^Expected .+ in Document/BkToCstmrStmt/Stmt\\[1\\]/TxsSummry/TtlNtriesPerBkTxCd\\[${wrong + 1}\\]/${zone}$`
+            )
+          )
+        }
+      }
+    )
+  )
+})
+
+// Past 9,007,199,254,740.991 a total would be rounded, and could match a wrong summary
+it('throws when the entries add up past the safe integers', async () => {
+  let amount = fc.oneof(
+    fc.integer({ min: Number.MAX_SAFE_INTEGER - 10 ** 6, max: Number.MAX_SAFE_INTEGER }),
+    fc.integer({ min: 0, max: 10 ** 6 })
+  )
+
+  await fc.assert(
+    fc.property(
+      fc.array(amount, { maxLength: 3 }),
+      fc.array(amount, { maxLength: 3 }),
+      (credits, debits) => {
+        let total = (amounts: number[]) => amounts.reduce((sum, amount) => sum + BigInt(amount), 0n)
+        let net = total(credits) - total(debits)
+        fc.pre(net <= BigInt(Number.MAX_SAFE_INTEGER) && -net <= BigInt(Number.MAX_SAFE_INTEGER))
+
+        let summary = el(
+          'TxsSummry',
+          el(
+            'TtlNtries',
+            value('TtlNetNtryAmt', decimal(Number(net))),
+            value('CdtDbtInd', net < 0n ? 'DBIT' : 'CRDT')
+          )
+        )
+        let xml = minimal(
+          balance('OPBD', 0) +
+            summary +
+            credits.map((amount) => ntry(amount)).join('') +
+            debits.map((amount) => ntry(0 - amount, { debitZero: true })).join('')
+        )
+
+        let max = BigInt(Number.MAX_SAFE_INTEGER)
+        if (total(credits) > max || total(debits) > max) {
+          expect(() => parse(xml)).toThrowError(
+            new Error(
+              'Expected entries that add up to a smaller amount in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtries'
+            )
+          )
+        } else {
+          expect(parse(xml).statements[0].summary?.total?.net?.amount).toBe(Math.abs(Number(net)))
+        }
+      }
+    )
+  )
+})
+
+// An error quotes the start of the zone it couldn't read, which can be a long text with someone's
+// payments
+it('quotes at most 40 characters of a value it can’t read', async () => {
+  let long = fc
+    .array(fc.constantFrom('a', 'b', ' ', '€', '"', '💶'), { minLength: 40, maxLength: 2000 })
+    .map((chars) => `x${chars.join('')}x`)
+
+  await fc.assert(
+    fc.property(long, (text) => {
+      let xml = minimal(
+        balance('OPBD', 0).replace('<Amt Ccy="EUR">0.000</Amt>', value('Amt', text, ' Ccy="EUR"'))
+      )
+      // 40 code units, as `String.prototype.slice` counts them
+      let quoted = JSON.stringify(`${text.slice(0, 40)}…`)
+      expect(() => parse(xml)).toThrowError(
+        new Error(`Expected an amount, got ${quoted} in Document/BkToCstmrStmt/Stmt[1]/Bal[1]/Amt`)
+      )
+    })
+  )
+})
+
+// An attribute value may contain a `>`, and an empty element can't hold the statements
+it('sniffs the start tags of a message, whatever their attributes', async () => {
+  let attributeValue = fc
+    .array(fc.constantFrom('a', '>', '/', ' ', '=', "'"), { maxLength: 8 })
+    .map((chars) => chars.join(''))
+  let attributes = fc
+    .array(attributeValue, { maxLength: 3 })
+    .map((values) => values.map((value, i) => ` a${i}="${value}"`).join(''))
+  let comment = fc
+    .array(fc.constantFrom('a', '>', '-', ' ', '<'), { maxLength: 8 })
+    .map((chars) => chars.join('').replaceAll('--', '-').replace(/-$/, ''))
+
+  await fc.assert(
+    fc.property(attributes, attributes, comment, fc.boolean(), (first, second, comment, empty) => {
+      let text = `<!--${comment}--><Document${first}${empty ? '/' : ''}><BkToCstmrStmt${second}>`
+      expect(sniff(text)).toBe(!empty)
+    })
+  )
+})
+
+// The opening balance and the booked entries add up to the closing balance, as in every other
+// format. Pending and informational entries don't count.
+it('maps a statement only when its booked entries add up to its closing balance', async () => {
+  let amount = fc.oneof(fc.constant(0), fc.integer({ min: -(10 ** 9), max: 10 ** 9 }))
+  let entries = fc.array(
+    fc.record({ amount, status: fc.constantFrom('BOOK', 'BOOK', 'PDNG', 'INFO') }),
+    { maxLength: 5 }
+  )
+  let off = fc.oneof(
+    { arbitrary: fc.constant(0), weight: 3 },
+    fc.integer({ min: -1000, max: 1000 })
+  )
+
+  await fc.assert(
+    fc.property(amount, entries, off, fc.boolean(), (opening, entries, off, debitZero) => {
+      let booked = entries.filter((entry) => entry.status === 'BOOK')
+      let closing = booked.reduce((total, entry) => total + entry.amount, opening) + off
+      let xml = minimal(
+        balance('OPBD', opening, { debitZero }) +
+          balance('CLBD', closing, { debitZero }) +
+          entries.map((entry) => ntry(entry.amount, { status: entry.status, debitZero })).join('')
+      )
+
+      if (off !== 0) {
+        expect(() => toStatements(parse(xml))).toThrowError(
+          /^Expected a closing balance of -?\d+\.\d{3}, got -?\d+\.\d{3} in Document\/BkToCstmrStmt\/Stmt\[1\]$/
+        )
+        return
+      }
+
+      let [statement] = toStatements(parse(xml))
+      // `toEqual` tells 0 and -0 apart: a debit of zero is 0
+      expect(statement.opening_balance?.amount).toEqual(opening === 0 ? 0 : opening)
+      expect(statement.closing_balance?.amount).toEqual(closing === 0 ? 0 : closing)
+      expect(statement.transactions.map((transaction) => transaction.amount)).toEqual(
+        booked.map((entry) => (entry.amount === 0 ? 0 : entry.amount))
+      )
+    })
+  )
+})
+
+// ISO 11649 prints a creditor reference in groups of 4, and its electronic form has no spaces
+it('maps an RF reference in its print form or in lower case to its electronic form', async () => {
+  let print = (reference: string) => reference.match(/.{1,4}/g)!.join(' ')
+
+  await fc.assert(
+    fc.property(
+      fc.oneof(creditorReference, fc.stringMatching(/^RF[0-9]{2}[A-Z0-9]{1,21}$/)),
+      fc.boolean(),
+      fc.boolean(),
+      (electronic, spaced, lower) => {
+        let written = spaced ? print(electronic) : electronic
+        if (lower) written = written.toLowerCase()
+        let remittance = el(
+          'NtryDtls',
+          el(
+            'TxDtls',
+            el(
+              'RmtInf',
+              el(
+                'Strd',
+                el(
+                  'CdtrRefInf',
+                  el('Tp', el('CdOrPrtry', value('Cd', 'SCOR')), value('Issr', 'ISO')),
+                  value('Ref', written)
+                )
+              )
+            )
+          )
+        )
+        let xml = minimal(
+          balance('OPBD', 0) + ntry(1000).replace('</Ntry>', `${remittance}</Ntry>`)
+        )
+
+        expect(toStatements(parse(xml))[0].transactions[0].communication).toEqual(
+          isCreditorReference(electronic)
+            ? { type: 'structured', scheme: 'RF', reference: electronic }
+            : { type: 'unknown', value: written }
+        )
+      }
+    )
+  )
+})
+
+// A path numbers an element among the elements of the same name next to it, when there are several
+it('numbers the paths of unread elements by their position among the same names', async () => {
+  let siblings = fc.array(fc.constantFrom('Foo', 'Bar', 'Baz'), { maxLength: 12 })
+
+  await fc.assert(
+    fc.property(siblings, (names) => {
+      let xml = minimal(balance('OPBD', 0) + names.map((name) => `<${name}/>`).join(''))
+
+      let expected = names.map((name, i) => {
+        let count = names.filter((other) => other === name).length
+        let position = names.slice(0, i + 1).filter((other) => other === name).length
+        return `Document/BkToCstmrStmt/Stmt[1]/${name}${count > 1 ? `[${position}]` : ''}`
+      })
+      expect(parse(xml).statements[0].unread.map((unread) => unread.path)).toEqual(expected)
+    })
+  )
+})
