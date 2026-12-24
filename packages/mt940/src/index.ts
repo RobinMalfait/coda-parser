@@ -5,6 +5,8 @@
 // - ING Format Description Structured MT940 & MT942 (Version 4), v6.0: Message Header and Footer,
 //   page 12, for the blocks around the message, which the Message Reference Guide doesn't describe.
 
+import { isoDate, quote } from '@robinmalfait/bank-statement-core'
+
 export { sniff, toStatements } from './statements.ts'
 
 export type Statement = ReturnType<typeof parseMessage>
@@ -30,7 +32,9 @@ type Message = {
 // A file contains one or more messages. Each message is one statement, or one page of a statement
 // that is sent in multiple messages (see field 28C).
 export function parse(mt940: string) {
-  return splitMessages(mt940).map((message) => parseMessage(message))
+  // Tools that save the file as UTF-8 can put a byte order mark in front of it
+  let input = mt940.charCodeAt(0) === BYTE_ORDER_MARK ? mt940.slice(1) : mt940
+  return splitMessages(input).map((message) => parseMessage(message))
 }
 
 // General Information, 6.2 Field Structure
@@ -113,7 +117,7 @@ function splitMessages(mt940: string) {
       }
 
       if (header !== null) {
-        throw new Error(`Expected the text block {4:, got "${line}" on line ${lineNumber}`)
+        throw new Error(`Expected the text block {4:, got ${quote(line)} on line ${lineNumber}`)
       }
       if (!line.startsWith(':20:')) {
         throw new Error(`Expected a transaction reference number (:20:) on line ${lineNumber}`)
@@ -126,7 +130,7 @@ function splitMessages(mt940: string) {
       let closing = current.envelope === null ? '-' : '-}'
       if (current.envelope === null ? line !== '-' : !line.startsWith('-}')) {
         throw new Error(
-          `Expected "${closing}" to end the message, got "${line}" on line ${lineNumber}`
+          `Expected "${closing}" to end the message, got ${quote(line)} on line ${lineNumber}`
         )
       }
       if (current.fields.length === 0) {
@@ -158,7 +162,7 @@ function splitMessages(mt940: string) {
       let digits = cursor.take(2, 2, isDigit)
       let option = cursor.take(0, 1, isUppercase)
       if (digits === null || !cursor.skip(COLON)) {
-        throw new Error(`Expected a field tag, got "${line}" on line ${lineNumber}`)
+        throw new Error(`Expected a field tag, got ${quote(line)} on line ${lineNumber}`)
       }
 
       let tag = digits + option
@@ -206,13 +210,13 @@ function parseBlocks(line: string, lineNumber: number) {
       !(code >= ONE && code <= FIVE) ||
       line.charCodeAt(position + 2) !== COLON
     ) {
-      throw new Error(`Expected a block, got "${line.slice(position)}" on line ${lineNumber}`)
+      throw new Error(`Expected a block, got ${quote(line.slice(position))} on line ${lineNumber}`)
     }
 
     if (id === '4') {
       if (position + 3 !== line.length) {
         throw new Error(
-          `Expected the text block to start on the next line, got "${line}" on line ${lineNumber}`
+          `Expected the text block to start on the next line, got ${quote(line)} on line ${lineNumber}`
         )
       }
       blocks.push([id, ''])
@@ -261,20 +265,21 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
   // MT 940 - 1. Field 20: Transaction Reference Number (16x), page 46
   //
   // This field specifies the reference assigned by the Sender to unambiguously identify the message.
-  let transactionReference = read(expect('a transaction reference number', '20'), text)
+  let transactionReference = read(expect('a transaction reference number', '20'), reference)
 
   // MT 940 - 2. Field 21: Related Reference (16x), optional, page 47
   //
   // If the MT 940 is sent in response to an MT 920 Request Message, this field must contain the field
   // 20 Transaction Reference Number of the request message.
   let related = take('21')
-  let relatedReference = related && read(related, text)
+  let relatedReference = related && read(related, reference)
 
   // MT 940 - 3. Field 25a: Account Identification, page 47
   //
   // No letter option: 35x (Account)
   // Option P: 35x (Account) followed by 4!a2!a2!c[3!c] (Identifier Code) on the next line
-  let account = read(expect('an account identification', '25', '25P'), parseAccount)
+  let accountField = expect('an account identification', '25', '25P')
+  let account = read(accountField, (lines) => parseAccount(lines, accountField.tag))
 
   // MT 940 - 4. Field 28C: Statement Number/Sequence Number (5n[/5n]), page 48
   let { statement_number, sequence_number } = read(
@@ -352,8 +357,17 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
     throw new Error(`Unexpected field :${unexpected.tag}: on line ${unexpected.lineNumber}`)
   }
 
-  // The opening balance and the statement lines have to add up to the closing balance
-  let expected = transactions.reduce((total, { amount }) => total + amount, openingBalance.amount)
+  // The opening balance and the statement lines have to add up to the closing balance. A total past
+  // the safe integers would be rounded, and could then match a closing balance that's wrong.
+  let expected = openingBalance.amount
+  for (let { amount } of transactions) {
+    expected += amount
+    if (!Number.isSafeInteger(expected)) {
+      throw new Error(
+        `Expected the statement lines to add up to a smaller amount in the message that starts on line ${lineNumber}`
+      )
+    }
+  }
   if (closingBalance.amount !== expected) {
     throw new Error(
       `Expected the closing balance to be ${expected}, got ${closingBalance.amount} on line ${closing.lineNumber}`
@@ -394,20 +408,32 @@ function read<T>(field: Field, parseField: (lines: string[]) => T) {
 // the rest of the message reads.
 function text(lines: string[], maxLines = 1) {
   if (lines.length > maxLines) {
-    throw new Error(`Expected at most ${maxLines} line(s), got ${JSON.stringify(lines.join('\n'))}`)
+    throw new Error(`Expected at most ${maxLines} line(s), got ${lines.length}`)
   }
   let value = lines.join('\n')
-  if (value.trim() === '') throw new Error(`Expected a value, got "${value}"`)
+  if (value.trim() === '') throw new Error(`Expected a value, got ${quote(value)}`)
   return value
 }
 
-function parseAccount(lines: string[]) {
-  if (lines.length === 1) {
+// Fields 20 and 21: This field must not start or end with a slash '/' and must not contain two
+// consecutive slashes '//'.
+function reference(lines: string[]) {
+  let value = text(lines)
+  if (value.startsWith('/') || value.endsWith('/') || value.includes('//')) {
+    throw new Error(
+      `Expected a reference without a slash at its start or end, or "//", got ${quote(value)}`
+    )
+  }
+  return value
+}
+
+function parseAccount(lines: string[], tag: string) {
+  if (tag === '25') {
     return { identification: text(lines), identifier_code: null }
   }
 
   // Identifier Code: 4!a2!a2!c[3!c], a BIC
-  let [identification, identifierCode] = lines
+  let [identification, identifierCode = ''] = lines
   let cursor = new Cursor(identifierCode)
   let isBic =
     cursor.take(4, 4, isUppercase) !== null &&
@@ -415,10 +441,8 @@ function parseAccount(lines: string[]) {
     cursor.take(2, 2, isAlphanumeric) !== null &&
     (cursor.done || cursor.take(3, 3, isAlphanumeric) !== null) &&
     cursor.done
-  if (lines.length > 2 || !isBic) {
-    throw new Error(
-      `Expected an account and identifier code, got ${JSON.stringify(lines.join('\n'))}`
-    )
+  if (lines.length !== 2 || !isBic) {
+    throw new Error(`Expected an account and identifier code, got ${quote(lines.join('\n'))}`)
   }
   return { identification: text([identification]), identifier_code: identifierCode }
 }
@@ -428,7 +452,7 @@ function parseStatementNumber(lines: string[]) {
   let statement = cursor.take(1, 5, isDigit)
   let sequence = cursor.skip(SLASH) ? cursor.take(1, 5, isDigit) : undefined
   if (statement === null || sequence === null || !cursor.done) {
-    throw new Error(`Expected a statement number, got "${lines[0]}"`)
+    throw new Error(`Expected a statement number, got ${quote(lines[0])}`)
   }
 
   return {
@@ -449,7 +473,7 @@ function parseBalance(lines: string[]) {
   let date = cursor.take(6, 6, isDigit)
   let currency = cursor.take(3, 3, isUppercase)
   if (mark === null || date === null || currency === null) {
-    throw new Error(`Expected a balance, got "${value}"`)
+    throw new Error(`Expected a balance, got ${quote(value)}`)
   }
   let amount = cursor.rest()
   return {
@@ -474,7 +498,7 @@ function parseBalance(lines: string[]) {
 // (Supplementary Details)
 function parseStatementLine(lines: string[]) {
   if (lines.length > 2) {
-    throw new Error(`Expected at most 2 lines, got ${JSON.stringify(lines.join('\n'))}`)
+    throw new Error(`Expected at most 2 lines, got ${lines.length}`)
   }
 
   let [line, supplementaryDetails = null] = lines
@@ -495,7 +519,12 @@ function parseStatementLine(lines: string[]) {
     type === null ||
     code === null
   ) {
-    throw new Error(`Expected a statement line, got "${line}"`)
+    throw new Error(`Expected a statement line, got ${quote(line)}`)
+  }
+
+  // Transaction Type S: the remaining characters must be in the range 100-999
+  if (type === 'S' && !(consistsOf(code, isDigit) && code >= '100')) {
+    throw new Error(`Expected the message type of a SWIFT transfer, got ${quote(type + code)}`)
   }
 
   let mark = (reversal ? 'R' : '') + debitOrCredit
@@ -560,16 +589,17 @@ function parseAmount(input: string) {
     !consistsOf(integers, isDigit) ||
     !consistsOf(decimals, isDigit)
   ) {
-    throw new Error(`Expected an amount, got "${input}"`)
+    throw new Error(`Expected an amount, got ${quote(input)}`)
   }
 
   // No currency has more than 3 decimals in ISO 4217. Zeros after them don't change the amount.
   let end = decimals.length
   while (end > 3 && decimals.charCodeAt(end - 1) === ZERO) end--
-  if (end > 3) throw new Error(`Expected at most 3 decimals, got "${input}"`)
+  if (end > 3) throw new Error(`Expected at most 3 decimals, got ${quote(input)}`)
 
   let amount = Number(integers + decimals.slice(0, end).padEnd(3, '0'))
-  if (!Number.isSafeInteger(amount)) throw new Error(`Expected a smaller amount, got "${input}"`)
+  if (!Number.isSafeInteger(amount))
+    throw new Error(`Expected a smaller amount, got ${quote(input)}`)
   return amount
 }
 
@@ -578,43 +608,53 @@ function parseAmount(input: string) {
 //
 // YYMMDD: `251224` is `2025-12-24`. MT940 files from before 2000 are not imported anymore.
 function parseDate(input: string) {
-  let date = `20${input.slice(0, 2)}-${input.slice(2, 4)}-${input.slice(4, 6)}`
-  if (!isDate(date)) throw new Error(`Expected a date, got "${input}"`)
-  return date
+  try {
+    return isoDate(
+      2000 + Number(input.slice(0, 2)),
+      Number(input.slice(2, 4)),
+      Number(input.slice(4))
+    )
+  } catch {
+    throw new Error(`Expected a date, got ${quote(input)}`)
+  }
 }
 
 // The entry date has no year. It's the one closest to the value date, which can be in the previous or
 // next year around New Year. Every day of the year is less than half a year away from the value date,
-// except February 29.
+// except February 29, and a day exactly half a leap year away, which is as close in the year before as
+// in the year after.
 function parseEntryDate(input: string, valueDate: string) {
   let year = Number(valueDate.slice(0, 4))
-  let closest: string | null = null
-  let distance = HALF_A_YEAR
-  for (let candidate of [year - 1, year, year + 1]) {
-    let date = `${candidate}-${input.slice(0, 2)}-${input.slice(2, 4)}`
-    if (!isDate(date)) continue
+  let month = Number(input.slice(0, 2))
+  let day = Number(input.slice(2))
+  let value = Date.UTC(year, Number(valueDate.slice(5, 7)) - 1, Number(valueDate.slice(8)))
 
-    let days = Math.abs(Date.parse(date) - Date.parse(valueDate)) / DAY
-    if (days <= distance) {
-      closest = date
+  let closest: string | null = null
+  let distance = Infinity
+  let tie = false
+  for (let candidate of [year - 1, year, year + 1]) {
+    // `Date.UTC` rolls February 29 over to March 1 in a year that doesn't have it
+    let date = Date.UTC(candidate, month - 1, day)
+    if (new Date(date).getUTCDate() !== day || month < 1 || month > 12) continue
+
+    let days = Math.abs(date - value) / DAY
+    if (days === distance) tie = true
+    if (days < distance) {
+      closest = isoDate(candidate, month, day)
       distance = days
+      tie = false
     }
   }
-  if (closest === null) {
-    throw new Error(`Expected an entry date within half a year of ${valueDate}, got "${input}"`)
+  if (closest === null || distance > HALF_A_YEAR || tie) {
+    throw new Error(
+      `Expected an entry date within half a year of ${valueDate}, got ${quote(input)}`
+    )
   }
   return closest
 }
 
 const DAY = 24 * 60 * 60 * 1000
 const HALF_A_YEAR = 183
-
-// Day 0 of the next month is the last day of this month
-function isDate(date: string) {
-  let [year, month, day] = date.split('-')
-  let lastDay = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
-  return month >= '01' && month <= '12' && day >= '01' && Number(day) <= lastDay
-}
 
 // Reads a field from left to right. Its methods follow the notation of the specification, e.g. `6!n`
 // (exactly 6 digits) is `take(6, 6, isDigit)` and `5n` (up to 5 digits) is `take(1, 5, isDigit)`.
@@ -701,6 +741,7 @@ function isTransactionType(code: number) {
   return code === UPPERCASE_S || code === UPPERCASE_N || code === UPPERCASE_F
 }
 
+const BYTE_ORDER_MARK = 0xfeff
 const HYPHEN = 0x2d
 const COMMA = 0x2c
 const SLASH = 0x2f

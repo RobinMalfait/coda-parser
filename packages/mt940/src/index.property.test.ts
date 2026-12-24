@@ -19,6 +19,10 @@ let text = (maxLength: number) =>
 // 16x references can't contain `//`, which separates the two references of a statement line
 let reference = text(16).filter((value) => !value.includes('//') && !value.endsWith('/'))
 
+// Fields 20 and 21 must not start or end with a slash '/' and must not contain two consecutive
+// slashes '//'
+let messageReference = reference.filter((value) => !value.startsWith('/'))
+
 let date = fc
   .date({ min: new Date('2000-01-01'), max: new Date('2099-12-31'), noInvalidDate: true })
   .map((value) => {
@@ -57,7 +61,8 @@ let statementLine = fc.record({
   funds: fc.boolean(),
   amount,
   type: fc.oneof(
-    fc.tuple(fc.constant('S'), fc.stringMatching(/^\d{3}$/)),
+    // The message type of a SWIFT transfer, in the range 100-999
+    fc.tuple(fc.constant('S'), fc.stringMatching(/^[1-9]\d{2}$/)),
     fc.tuple(fc.constantFrom('N', 'F'), fc.stringMatching(/^[A-Z0-9]{3}$/))
   ),
   owner: reference,
@@ -77,8 +82,8 @@ let statement = fc
         trailer: fc.option(fc.stringMatching(/^[0-9A-F]{12}$/)),
       })
     ),
-    reference: reference,
-    related: fc.option(reference),
+    reference: messageReference,
+    related: fc.option(messageReference),
     account: text(35),
     identifier: fc.option(bic),
     number: fc.stringMatching(/^\d{1,5}$/),

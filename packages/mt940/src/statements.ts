@@ -12,7 +12,9 @@ import type { Balance, Statement, Transaction } from './index.ts'
 // specification in the README), so the first few kilobytes are enough, also with an envelope or a
 // bank's own header lines in front.
 export function sniff(text: string) {
-  let head = text.slice(0, SNIFF_LENGTH)
+  // Tools that save the file as UTF-8 can put a byte order mark in front of it
+  let start = text.charCodeAt(0) === BYTE_ORDER_MARK ? 1 : 0
+  let head = text.slice(start, start + SNIFF_LENGTH)
   let reference = false
   for (let start = 0; start < head.length;) {
     let end = head.indexOf('\n', start)
@@ -29,6 +31,7 @@ export function sniff(text: string) {
 }
 
 const SNIFF_LENGTH = 4096
+const BYTE_ORDER_MARK = 0xfeff
 
 // Maps parsed statements to the shape every parser in `@robinmalfait/bank-statement-core` shares. Each
 // message is one statement, also when it's one page of a statement that continues in the next message
