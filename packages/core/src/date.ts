@@ -1,4 +1,5 @@
 import { isDigit, ZERO } from './chars.ts'
+import { quote } from './quote.ts'
 
 // Dates don't have a timezone in statements, therefore they are strings instead of `Date`s, which could
 // end up on a different day depending on the timezone.
@@ -49,7 +50,7 @@ export function parseDate(value: string, { order, separator }: DateFormat) {
     } else if (char === separatorChar && field < 2) {
       field++
     } else {
-      throw new Error(`Expected a date like ${example(order, separator)}, got "${value}"`)
+      throw new Error(`Expected a date like ${example(order, separator)}, got ${quote(value)}`)
     }
   }
 
@@ -63,13 +64,13 @@ export function parseDate(value: string, { order, separator }: DateFormat) {
     lengths[month] > 2 ||
     lengths[year] !== 4
   ) {
-    throw new Error(`Expected a date like ${example(order, separator)}, got "${value}"`)
+    throw new Error(`Expected a date like ${example(order, separator)}, got ${quote(value)}`)
   }
 
   try {
     return isoDate(fields[year], fields[month], fields[day])
   } catch {
-    throw new Error(`Expected a date like ${example(order, separator)}, got "${value}"`)
+    throw new Error(`Expected a date like ${example(order, separator)}, got ${quote(value)}`)
   }
 }
 
