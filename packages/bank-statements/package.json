@@ -17,6 +17,7 @@
     "directory": "packages/bank-statements"
   },
   "dependencies": {
+    "@robinmalfait/csv-parser": "workspace:^",
     "@robinmalfait/mt940-parser": "workspace:^"
   }
 }
