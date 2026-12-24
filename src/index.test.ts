@@ -130,11 +130,13 @@ it('should parse information 3.1 (#1)', () => {
       {
         "communication": {
           "address": "",
+          "code": 1,
+          "code_description": "Data concerning the counterparty",
           "identification_code": "",
           "locality": "",
           "name": "BVBA.BAKKER PIET",
+          "type": "structured",
         },
-        "communication_type": "structured",
         "detail_sequence": "0001",
         "reference_number": "0007500005482",
         "sequence": "0001",
@@ -164,8 +166,10 @@ it('should parse information 3.1 (#2)', () => {
   ).toMatchInlineSnapshot(`
     [
       {
-        "communication": "ekeningING Plus BE12 3215 1548 2121 EUR Compte à vue BE25 3215 2158 2315",
-        "communication_type": "unstructured",
+        "communication": {
+          "type": "unstructured",
+          "value": "ekeningING Plus BE12 3215 1548 2121 EUR Compte à vue BE25 3215 2158 2315",
+        },
         "detail_sequence": "0007",
         "reference_number": "3403076534383000143",
         "sequence": "0001",
@@ -196,8 +200,10 @@ it('should parse information 3.2', () => {
   ).toMatchInlineSnapshot(`
     [
       {
-        "communication": "MAIN STREET 928 5480 SOME CITY",
-        "communication_type": "unstructured",
+        "communication": {
+          "type": "unstructured",
+          "value": "MAIN STREET 928 5480 SOME CITY",
+        },
         "detail_sequence": "0001",
         "reference_number": "0007500005482",
         "sequence": "0001",
@@ -229,8 +235,10 @@ it('should parse information 3.3', () => {
   ).toMatchInlineSnapshot(`
     [
       {
-        "communication": "SOME INFORMATION ABOUT THIS TRANSACTION",
-        "communication_type": "unstructured",
+        "communication": {
+          "type": "unstructured",
+          "value": "SOME INFORMATION ABOUT THIS TRANSACTION",
+        },
         "detail_sequence": "0001",
         "reference_number": "0007500005482",
         "sequence": "0001",
@@ -368,8 +376,8 @@ it('should add information to the movement that precedes it', () => {
 
   expect(movements).toMatchObject([
     {
-      information: [{ communication: 'FIRST' }],
-      details: [{ information: [{ communication: 'SECOND' }] }],
+      information: [{ communication: { value: 'FIRST' } }],
+      details: [{ information: [{ communication: { value: 'SECOND' } }] }],
     },
   ])
 })
@@ -439,8 +447,10 @@ it('should parse movement 2.1', () => {
         "amount": 1767.82,
         "bic": "",
         "category_purpose": "",
-        "communication": "112/4554/46812 813",
-        "communication_type": "unstructured",
+        "communication": {
+          "type": "unstructured",
+          "value": "112/4554/46812 813",
+        },
         "counterparty": {
           "account": {
             "currency": "",
@@ -496,8 +506,10 @@ it('should parse movement 2.2', () => {
         "amount": 1767.82,
         "bic": "GEBCEEBB",
         "category_purpose": "",
-        "communication": "ANOTHER MESSAGE",
-        "communication_type": "unstructured",
+        "communication": {
+          "type": "unstructured",
+          "value": "ANOTHER MESSAGE",
+        },
         "counterparty": {
           "account": {
             "currency": "",
@@ -547,8 +559,10 @@ it('should parse movement 2.3', () => {
         "amount": 1767.82,
         "bic": "",
         "category_purpose": "",
-        "communication": "MESSAGE",
-        "communication_type": "unstructured",
+        "communication": {
+          "type": "unstructured",
+          "value": "MESSAGE",
+        },
         "counterparty": {
           "account": {
             "currency": "EUR",
@@ -595,7 +609,7 @@ function parseStructuredMovement(communication: string) {
     )
   )[0].movements[0]
 
-  return movement.communication as unknown as Record<string, unknown>
+  return movement.communication
 }
 
 it('should parse the full communication zone of movement 2.3', () => {
@@ -628,6 +642,26 @@ it('should parse a structured creditor reference of the maximum length (100)', (
   // RF + 2 check digits + max. 21 characters
   expect(parseStructuredMovement('100RF45123456789012345678901')).toMatchObject({
     value: 'RF45123456789012345678901',
+  })
+})
+
+it('should narrow the type of a communication', () => {
+  let communication = parseStructuredMovement('101123456789012')
+
+  // These conditions are mostly here for TypeScript
+  if (communication.type !== 'structured' || communication.code !== 101) {
+    throw new Error('Expected a credit transfer with a structured communication')
+  }
+
+  expect(communication.value.length).toBe(12)
+})
+
+it('should keep the contents of unknown structured communications', () => {
+  // E.g.: type 107 was removed in CODA 2.4, and new versions can introduce new types
+  expect(parseStructuredMovement('107SOME  VALUE')).toEqual({
+    type: 'unknown',
+    code: '107',
+    value: 'SOME  VALUE',
   })
 })
 
@@ -766,7 +800,7 @@ function parseStructuredInformation(communication: string) {
     )
   )[0].movements[0].information[0]
 
-  return information.communication as unknown as Record<string, unknown>
+  return information.communication
 }
 
 it('should parse the currency of issue of a securities transaction (010)', () => {
@@ -830,7 +864,7 @@ it.each([
     ].join('')
   )
 
-  expect(communication).toMatchObject({ type, amount: 3.5, nominal_value: 35 })
+  expect(communication).toMatchObject({ amount_type: type, amount: 3.5, nominal_value: 35 })
 })
 
 it('should describe categories that cover multiple fees as a string', () => {
