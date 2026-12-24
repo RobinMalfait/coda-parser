@@ -35,22 +35,7 @@ if (sniff(contents)) {
 }
 ```
 
-| Field              | MT940                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| `account.number`   | `:25:` as written                                                                   |
-| `account.iban`     | `:25:` when it's an IBAN, also with the currency after it (`NL41INGB0751121886EUR`) |
-| `account.bic`      | `:25P:` identifier code                                                             |
-| `account.currency` | `:60F:` or `:60M:` currency                                                         |
-| `sequence`         | `:28C:` statement number and sequence number, `28/1`                                |
-| `opening_balance`  | `:60F:` or `:60M:`                                                                  |
-| `closing_balance`  | `:62F:` or `:62M:`                                                                  |
-| `amount`           | `:61:` amount and debit/credit mark                                                 |
-| `booking_date`     | `:61:` entry date                                                                   |
-| `value_date`       | `:61:` value date                                                                   |
-| `bank_reference`   | `:61:` reference of the account servicing institution                               |
-| `code.proprietary` | `:61:` transaction type and identification code, `NTRF`, issuer `SWIFT`             |
-| `return`           | `:61:` mark `RC` or `RD`, a reversal                                                |
-| `communication`    | `:86:` after the statement line, unstructured                                       |
+Core's README lists [where each field comes from](../core/README.md#where-each-field-comes-from).
 
 Each message is one statement, also when it's one page of a statement in several messages: its balances are then the intermediate balances of that page. Field 86 has no layout of its own, so the counterparty is only filled in by the presets of the banks that structure it.
 
