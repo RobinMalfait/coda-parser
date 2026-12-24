@@ -4,9 +4,6 @@
 decimal comma, and dates as `D/MM/YYYY`, with or without a leading zero on the day. The sample file
 is made up around that header.
 
-A real export from December 2026 ends every line with a carriage return alone, without a line feed,
-which the CSV parser reads too. The sample file ends its lines with a line feed.
-
 The file name, `export_BE…_YYYYMMDD_HHMM.csv`, comes from
 [bank2ynab](https://github.com/bank2ynab/bank2ynab) and the same real export.
 

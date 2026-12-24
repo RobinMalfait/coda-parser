@@ -166,12 +166,13 @@ Amounts are whole numbers in thousandths, as a `number`, together with their cur
   them, and nowhere else.
 - An error quotes the zone it couldn't read, because that's what someone needs to fix the file. An
   app that logs errors should know that this is financial data.
-- Never commit a real export. Sample files from real banks go through the anonymize script first,
-  which replaces names, account numbers and communications with fake ones that still pass their
-  checks.
+- Never commit a real export. A sample file is made up, or a real export with its names, account
+  numbers and communications replaced by fake ones that still pass their checks. A script that does
+  this replacing is planned, but doesn't exist yet.
 
 ## 9. Output is data, not text
 
 The packages return codes and values, not sentences. The descriptions of codes, such as CODA's
 transaction types, are in English as the specification's English version has them, and an app
-translates by code. Detection reads the column names banks use in Dutch, French, English and German.
+translates by code. The CSV parser's `guess` reads the column names banks use in Dutch, French,
+English and German.

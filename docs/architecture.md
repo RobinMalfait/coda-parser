@@ -5,31 +5,37 @@ packages/coda             @robinmalfait/coda-parser: Belgian CODA statements, re
 packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements, read only for now
 packages/csv              @robinmalfait/csv-parser: CSV exports, with the columns given or guessed
 packages/mt940            @robinmalfait/mt940-parser: SWIFT MT940 statements
-packages/bank-statements  @robinmalfait/bank-statements: everything in one package. Reads any
-                          export, holds the presets and re-exports every parser (empty for now)
+packages/bank-statements  @robinmalfait/bank-statements: the presets for now, and later everything
+                          in one package that reads any export
 packages/core             @robinmalfait/bank-statement-core: the shared types and helpers
+scripts/inspect.ts        pnpm inspect: detects the format and the preset of real files
 ```
 
-Each package is published on its own, with its own version, changelog and tags
-(`@robinmalfait/coda-parser@1.1.0`). The repository only holds bank statement formats and how banks use them.
-Parsers for anything else belong elsewhere.
+Each package is released on its own, with its own version, changelog and tags
+(`@robinmalfait/coda-parser@1.1.0`). None is published under these names yet: the CODA parser is on
+npm as `coda-parser`, up to 1.0.1 from before the rename, and the other packages are private. The
+repository only holds bank statement formats and how banks use them. Parsers for anything else
+belong elsewhere.
 
 ## Packages depend in one direction
 
 `core` depends on nothing. A format parser depends on `core` only. `bank-statements` depends on the
-format parsers and `core`. So a parser can be used on its own, and installing `@robinmalfait/coda-parser` doesn't
-pull in CAMT.
+format parsers and `core`, for now only on `csv-parser` and `mt940-parser` because only those have
+presets. So a parser can be used on its own, and installing `@robinmalfait/coda-parser` doesn't pull
+in CAMT.
 
-`bank-statements` is also the one package to install for everything. It re-exports every parser,
-such as `import { coda, camt } from '@robinmalfait/bank-statements'`, and the core types. It depends
-on the other packages instead of bundling their code, so an app that also installs `coda-parser`
-gets one copy of it. `read` takes the formats to try as an option, all of them by default, so a
-bundler leaves out the parsers an app doesn't pass.
+Planned, not built yet: `bank-statements` becomes the one package to install for everything. It
+re-exports every parser, such as `import { coda, camt } from '@robinmalfait/bank-statements'`, and
+the core types, and has a `read` that detects the format of a file. It depends on the other packages
+instead of bundling their code, so an app that also installs `coda-parser` gets one copy of it.
+`read` takes the formats to try as an option, all of them by default, so a bundler leaves out the
+parsers an app doesn't pass. Today the package only exports `presets`.
 
-The packages have no runtime dependencies outside this repository. XML, for CAMT and the inside of
-an XLSX export, is read with a small reader of our own, because the parsers can't rely on the
-browser's `DOMParser` and only need elements, attributes and text. ZIP files are unpacked with
-`DecompressionStream`, which every browser, Node, Bun and Deno has.
+The packages have no runtime dependencies outside this repository. CAMT's XML is read with a small
+reader of our own in `packages/camt/src/xml.ts`, because the parsers can't rely on the browser's
+`DOMParser` and only need elements, attributes and text. Reading XLSX and ZIP exports is planned:
+the same XML reader for the inside of an XLSX file, and `DecompressionStream`, which every browser,
+Node, Bun and Deno has, to unpack it.
 
 - **A format parser** reads one format the way its specification describes it, and nothing else. It
   keeps every field the specification has, in its own types, and throws on what the specification
@@ -38,11 +44,13 @@ browser's `DOMParser` and only need elements, attributes and text. ZIP files are
   a standard format. A fix that only one bank needs goes in its preset, not in the parser. Presets
   live in `packages/bank-statements/src/presets/<country>/<bank>/`, such as `be/kbc/`, grouped by
   country because ING Belgium and ING Netherlands export different files. Banks that serve many
-  countries, like Revolut and Wise, go in `intl/`.
-- **Detection** in `bank-statements` works out the container, the encoding, the format and the bank
-  of a file, parses it with the best match, and says how sure it is: `verified` when the balances
-  add up, `likely` when a preset matched without balances to check, and `guess` when it inferred the
-  columns of an unknown CSV.
+  countries, like Revolut and Wise, go in `intl/`. A CSV preset is data, a `Preset` with the header
+  and the options for `csv-parser`. An MT940 preset is code, a `parse` and `toStatements` that wrap
+  the MT940 parser's, and isn't exported from the package yet.
+- **Detection** works out the format and the bank of a file, parses it with the best match, and says
+  how sure it is: `verified` when the balances add up, `likely` when a preset matched without
+  balances to check, and `guess` when it inferred the columns of an unknown CSV. It lives in
+  `scripts/inspect.ts` until `read` exists, which will also work out the container and the encoding.
 
 ## Shared types keep everything
 
@@ -83,23 +91,26 @@ returns incomplete or wrong data instead.
 Tests sit next to the code they test (`index.test.ts`), and property tests in `*.property.test.ts`.
 They take expected values from the specification and real files, never from the parser itself.
 Generators write files from the specification's positions, so a wrong offset in the parser can't
-also be in the test. Sample files live in `src/samples/` of their package, and real exports only
-after they're anonymized.
+also be in the test. Sample files live in `src/samples/` of a parser's package, and in `samples/` of
+a preset's folder. They're made up, or real exports whose names, account numbers and communications
+were replaced by hand. A script that does this is planned.
 
-Benchmarks (`*.bench.ts`) run with `pnpm bench` in a package, on real samples and on a year of
-statements for a busy account.
+Benchmarks (`*.bench.ts`) run with `pnpm bench` in a parser's package, on real samples and on a year
+of statements for a busy account.
 
 ## Tooling
 
 A pnpm workspace. The root holds what every package shares: Prettier, TypeScript, Vitest, the
 `devEngines` that pin pnpm, Node and Bun, and `tsconfig.base.json`, which each package's
-`tsconfig.json` extends. `pnpm test`, `pnpm typecheck` and `pnpm build` run in every package.
+`tsconfig.json` extends. `pnpm test`, `pnpm typecheck` and `pnpm build` run in every package that
+has them: `bank-statements` isn't built, because it isn't published yet.
 
 `pnpm inspect` in the root detects the format and the preset of real files, and shows the parser's
 own result next to the shared statements, or with `--sniff` only the format, the accounts and
 how many statements and transactions there are. Until `read` exists, the script detects the format
-itself, with each parser's `sniff` and with the CSV presets and `guess`. A parser's own
-`pnpm inspect` runs the same script with its format.
+itself, with each parser's `sniff` and with the CSV and MT940 presets and `guess`. The
+`pnpm inspect` of `camt`, `csv` and `mt940` runs the same script with `--format`. `coda` has its
+own `scripts/inspect.ts`, which shows what the CODA parser read as a tree.
 
 A package's `tsconfig.build.json` only has the `ESNext` lib and no `types`, so the published code
 can't use Node or DOM APIs by accident and works everywhere. Builds bundle each package with Bun and
@@ -119,4 +130,6 @@ pnpm --filter @robinmalfait/coda-parser publish
 git tag @robinmalfait/coda-parser@x.y.z
 ```
 
-`publish` runs the package's `prepublishOnly`: the type check, the tests and the build.
+`publish` runs the package's `prepublishOnly`: the type check, the tests and the build. Only
+`coda-parser` has one so far, so add it to a package before its first release. The tags so far are
+`v1.0.0` and `v1.0.1`, from before the monorepo, when `coda-parser` was the only package.
