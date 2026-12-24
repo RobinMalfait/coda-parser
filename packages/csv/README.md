@@ -56,19 +56,23 @@ it's written with a minus or without.
 `toStatements` maps the rows to the `Statement` and `Transaction` types of
 `@robinmalfait/bank-statement-core`, so a CSV export reads like any other format. It makes one
 statement per account, with its transactions in the order of the file, and every row is still in its
-transaction's `source`.
+transaction's `source`. Rows of one IBAN are one account, also when some write it with spaces and
+others without.
 
 ```ts
 let statements = toStatements(parse(bytes, options), { currency: 'EUR' })
 ```
 
 `account` and `currency` in the second argument are for exports without those columns, and only
-count for rows without a value of their own. A row without either throws.
+count for rows without a value of their own. A row without either throws, and so does an empty
+account or a currency that isn't an ISO 4217 code.
 
 - Account numbers keep how they're written in `number`, and get an `iban` when they're a valid IBAN.
 - A structured communication becomes `{ type: 'structured', scheme: 'BE' }` for `+++…+++`, or
   `scheme: 'RF'` for an ISO 11649 creditor reference, also when a bank writes it in the column of the
-  free communication. A row without a communication gets `null`.
+  free communication. There, a Belgian one has to be written with `+++` or `***`, because 1 in 97 of
+  any 12 digits pass its check. A value in the column of structured communications that neither
+  reads becomes `{ type: 'unknown' }`, and a row without a communication gets `null`.
 - CSV exports have no opening or closing balance, so those are `null`. The balance some banks write
   on each row stays in `source`, because it isn't known yet whether it's the balance before or after
   the row.

@@ -477,12 +477,13 @@ it('maps every row once, in order, to the statement of its account', () => {
 
         let statements = toStatements(table, { currency: 'EUR' })
 
-        // Rows of the same account written in two ways are two numbers as written, with one IBAN
-        let numbers = [...new Set(written.map((row) => row.number))]
-        expect(statements.map((statement) => statement.account.number)).toEqual(numbers)
+        // Rows of the same account written in two ways are one statement, with the number as its
+        // first row writes it
+        let ibans = [...new Set(written.map((row) => row.iban))]
+        expect(statements.map((statement) => statement.account.iban)).toEqual(ibans)
         for (let statement of statements) {
-          let expected = written.filter((row) => row.number === statement.account.number)
-          expect(statement.account.iban).toBe(expected[0].iban)
+          let expected = written.filter((row) => row.iban === statement.account.iban)
+          expect(statement.account.number).toBe(expected[0].number)
           expect(statement.transactions.map((transaction) => transaction.amount)).toEqual(
             expected.map((row) => row.amount)
           )

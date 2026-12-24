@@ -9,6 +9,7 @@ import {
 } from '@robinmalfait/bank-statement-core'
 import { parseStructuredCommunication } from '@robinmalfait/bank-statement-core/be'
 import type { Table, Transaction } from './index.ts'
+import { parseCurrency } from './read.ts'
 
 export type StatementOptions = {
   // For exports without an account column, such as Keytrade's
@@ -24,6 +25,18 @@ export function toStatements(
   table: Table,
   options: StatementOptions = {}
 ): Statement<Table, Transaction>[] {
+  if (options.account !== undefined && options.account.trim() === '') {
+    throw new Error('Expected an account number in the account option, got an empty one')
+  }
+  if (options.currency !== undefined) {
+    try {
+      parseCurrency(options.currency)
+    } catch (error) {
+      throw new Error(`${(error as Error).message} in the currency option`, { cause: error })
+    }
+  }
+
+  // By IBAN when the number is one, because exports write it with and without spaces
   let statements = new Map<string, Statement<Table, Transaction>>()
 
   for (let row of table.transactions) {
@@ -40,10 +53,12 @@ export function toStatements(
       )
     }
 
-    let statement = statements.get(number)
+    let account = toAccount(number, null, currency)
+    let key = account.iban ?? number
+    let statement = statements.get(key)
     if (statement === undefined) {
       statement = {
-        account: toAccount(number, null, currency),
+        account,
         sequence: null,
         created_at: null,
         opening_balance: null,
@@ -51,7 +66,7 @@ export function toStatements(
         transactions: [],
         source: table,
       }
-      statements.set(number, statement)
+      statements.set(key, statement)
     } else if (statement.account.currency !== currency) {
       // An account with rows in several currencies has no single currency
       statement.account.currency = null
@@ -96,33 +111,38 @@ function toTransaction(row: Transaction, currency: string): SharedTransaction<Tr
   }
 }
 
+const PLUS = 0x2b
+const ASTERISK = 0x2a
+
 function toAccount(number: string, bic: string | null, currency: string | null): Account {
   let iban = normalizeIban(number)
   return { number, iban: isValidIban(iban) ? iban : null, bic, currency }
 }
 
 function toCommunication(row: Transaction): Communication | null {
+  // A value in the column of structured communications that no scheme reads is `unknown`, as CAMT
+  // and CODA map one
   if (row.structured_communication !== null) {
-    let structured = readStructured(row.structured_communication)
-    if (structured === null) {
-      throw new Error(
-        `Expected a structured communication, got "${row.structured_communication}" on line ${row.line}`
-      )
-    }
-    return structured
+    let value = row.structured_communication
+    return readStructured(value, { free: false }) ?? { type: 'unknown', value }
   }
 
   // Several banks write the structured communication in the same column as a free one, as
   // Belfius's `Mededelingen` does
   if (row.communication !== null) {
-    return readStructured(row.communication) ?? { type: 'unstructured', value: row.communication }
+    let value = row.communication
+    return readStructured(value, { free: true }) ?? { type: 'unstructured', value }
   }
 
   return null
 }
 
-function readStructured(value: string): Communication | null {
-  let belgian = parseStructuredCommunication(value)
+function readStructured(value: string, { free }: { free: boolean }): Communication | null {
+  // In free text, 12 digits alone are as likely any number, of which 1 in 97 passes the check by
+  // chance, so only `+++…+++` or `***…***` says it's a Belgian structured communication
+  let first = value.trim().charCodeAt(0)
+  let delimited = first === PLUS || first === ASTERISK
+  let belgian = free && !delimited ? null : parseStructuredCommunication(value)
   if (belgian !== null) return { type: 'structured', scheme: 'BE', reference: belgian }
 
   // Written in groups of 4 like an IBAN, `RF18 5390 0754 7034`

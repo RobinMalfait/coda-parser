@@ -526,6 +526,63 @@ describe('toStatements', () => {
     ])
   })
 
+  it('reads a structured communication only where it can not be a free one by chance', () => {
+    let table = parse(
+      [
+        'Datum;Bedrag;OGM;Bericht',
+        // 12 digits that pass modulo 97 in the column for structured communications
+        '01/02/2026;1;090933755493;',
+        // No scheme reads it, so it's unknown, as CAMT and CODA map it
+        '02/02/2026;2;+++090/9337/55494+++;',
+        // In the free column, only written as a structured communication
+        '03/02/2026;3;;090933755493',
+        '04/02/2026;4;;***090/9337/55493***',
+      ].join('\n'),
+      {
+        ...options,
+        columns: {
+          booking_date: 'Datum',
+          amount: 'Bedrag',
+          structured_communication: 'OGM',
+          communication: 'Bericht',
+        },
+      }
+    )
+
+    expect(
+      toStatements(table, { account: 'BE68539007547034', currency: 'EUR' })[0].transactions.map(
+        (transaction) => transaction.communication
+      )
+    ).toEqual([
+      { type: 'structured', scheme: 'BE', reference: '090933755493' },
+      { type: 'unknown', value: '+++090/9337/55494+++' },
+      { type: 'unstructured', value: '090933755493' },
+      { type: 'structured', scheme: 'BE', reference: '090933755493' },
+    ])
+  })
+
+  it('makes one statement of an IBAN written with and without spaces', () => {
+    let table = parse(
+      'Rekening;Datum;Bedrag\nBE68 5390 0754 7034;01/02/2026;1\nBE68539007547034;02/02/2026;2\nKONTO-7;03/02/2026;3\n',
+      { ...options, columns: { account: 'Rekening', booking_date: 'Datum', amount: 'Bedrag' } }
+    )
+
+    let statements = toStatements(table, { currency: 'EUR' })
+
+    expect(
+      statements.map((statement) => [
+        statement.account,
+        statement.transactions.map((transaction) => transaction.amount),
+      ])
+    ).toEqual([
+      [
+        { number: 'BE68 5390 0754 7034', iban: 'BE68539007547034', bic: null, currency: 'EUR' },
+        [1000, 2000],
+      ],
+      [{ number: 'KONTO-7', iban: null, bic: null, currency: 'EUR' }, [3000]],
+    ])
+  })
+
   it('gives an account in several currencies no currency', () => {
     let table = parse(
       `${header}\nBE68539007547034;01/02/2026;;1;EUR;;;;;;;;\nBE68539007547034;01/02/2026;;1;USD;;;;;;;;\n`,
@@ -575,9 +632,14 @@ describe('toStatements', () => {
       'Expected a currency on line 2, in a currency column or the currency option',
     ],
     [
-      'Datum;Bedrag;OGM\n01/02/2026;1;+++090/9337/55494+++\n',
-      { account: 'BE68539007547034', currency: 'EUR' },
-      'Expected a structured communication, got "+++090/9337/55494+++" on line 2',
+      'Datum;Bedrag;OGM\n01/02/2026;1;\n',
+      { account: ' ', currency: 'EUR' },
+      'Expected an account number in the account option, got an empty one',
+    ],
+    [
+      'Datum;Bedrag;OGM\n01/02/2026;1;\n',
+      { account: 'BE68539007547034', currency: 'euro' },
+      'Expected an ISO 4217 currency code, got "euro" in the currency option',
     ],
   ])('throws on %j with %j', (csv, statementOptions, message) => {
     let table = parse(csv, {
