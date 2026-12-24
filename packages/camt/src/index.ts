@@ -949,45 +949,32 @@ function all<T>(node: Node, name: string, read: (node: Node) => T): T[] {
 // it after reading the record.
 function unread(node: Node) {
   let result: Unread[] = []
-  // The elements from the record down to the one being looked at
-  let stack = [node.element]
 
-  let walk = (element: Element) => {
+  // A path has the position among the elements of the same name when there are several, e.g.
+  // `Bal[2]`. The names are counted once per element, so a file with thousands of unknown elements
+  // side by side doesn't count them again for each one.
+  let walk = (element: Element, path: string) => {
+    let counts = new Map<string, number>()
     for (let child of element.nodes) {
-      if (child.kind !== 'element' || kept.has(child)) continue
-      if (visited.has(child)) {
-        stack.push(child)
-        walk(child)
-        stack.pop()
-      } else {
-        stack.push(child)
-        result.push({ path: pathOf(node.path, stack), element: child })
-        stack.pop()
-      }
+      if (child.kind === 'element') counts.set(child.name, (counts.get(child.name) ?? 0) + 1)
+    }
+
+    let positions = new Map<string, number>()
+    for (let child of element.nodes) {
+      if (child.kind !== 'element') continue
+      let position = (positions.get(child.name) ?? 0) + 1
+      positions.set(child.name, position)
+      if (kept.has(child)) continue
+
+      let childPath = `${path}/${child.name}${counts.get(child.name)! > 1 ? `[${position}]` : ''}`
+      if (visited.has(child)) walk(child, childPath)
+      else result.push({ path: childPath, element: child })
     }
   }
 
-  walk(node.element)
+  walk(node.element, node.path)
   kept.add(node.element)
   return result
-}
-
-// The path of the last element of the stack, with the position among the elements of the same name
-// when there are several, e.g. `Bal[2]`
-function pathOf(start: string, stack: Element[]) {
-  let path = start
-  for (let i = 1; i < stack.length; i++) {
-    let element = stack[i]
-    let index = 0
-    let count = 0
-    for (let sibling of stack[i - 1].nodes) {
-      if (sibling.kind !== 'element' || sibling.name !== element.name) continue
-      count += 1
-      if (sibling === element) index = count
-    }
-    path += `/${element.name}${count > 1 ? `[${index}]` : ''}`
-  }
-  return path
 }
 
 // Reading values
