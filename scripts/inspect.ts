@@ -566,8 +566,7 @@ function transactionNode(transaction: Transaction): Node {
     label: join(
       amount(transaction.amount),
       transaction.currency,
-      dim(transaction.booking_date ?? 'no booking date'),
-      transaction.status === 'pending' && warn('pending')
+      dim(transaction.booking_date ?? 'no booking date')
     ),
     children: [
       ...fields.flatMap(([name, value]) => (value === null ? [] : [{ label: dim(name), value }])),

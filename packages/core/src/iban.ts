@@ -50,6 +50,11 @@ function isCheckedReference(value: string, maxLength: number) {
   if (value.length < 5 || value.length > 4 + maxLength) return false
   if (!isDigit(value.charCodeAt(2)) || !isDigit(value.charCodeAt(3))) return false
 
+  // The check digits are 98 minus the remainder of the value with `00` as its check digits, so
+  // they're 02 to 98. `00`, `01` and `99` pass the check below as well, just like `97`, `98` and `02`.
+  let check = (value.charCodeAt(2) - ZERO) * 10 + (value.charCodeAt(3) - ZERO)
+  if (check < 2 || check > 98) return false
+
   // ISO 7064 MOD 97-10: with every letter written as a number (A = 10, …, Z = 35), the value read as
   // one number leaves 1 when divided by 97. It's computed one character at a time, because the number
   // is far too large for a `number`.
