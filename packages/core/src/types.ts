@@ -65,7 +65,7 @@ export type Transaction<Source = unknown> = {
   code: {
     iso: { domain: string; family: string; subfamily: string } | null
     /** E.g. CODA's 8-digit transaction code */
-    proprietary: { issuer: string; code: string } | null
+    proprietary: { issuer: string | null; code: string } | null
   }
   purpose: string | null
   category_purpose: string | null
