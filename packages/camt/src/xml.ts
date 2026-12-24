@@ -88,17 +88,16 @@ type Open = {
   element: Element
   // As written in the start tag, the end tag has to match it
   name: string
-  namespaces: Namespaces
+  // The namespaces its declarations replaced, to put back at its end tag
+  replaced: Replaced
 }
 
-// The namespace of each prefix in scope, `''` is the default namespace. Each element that declares
-// namespaces inherits the ones of its parent through the prototype chain.
-type Namespaces = Record<string, string>
+// A prefix and the namespace it had before an element declared it, `undefined` when it had none
+type Replaced = [prefix: string, namespace: string | undefined][]
 
-const DEFAULT_NAMESPACES: Namespaces = Object.assign(Object.create(null), {
-  '': '',
-  xml: XML_NAMESPACE,
-})
+// Statements nest about 15 elements deep. A limit keeps code that walks the result recursively,
+// such as `JSON.stringify` or `stringify` below, from running out of stack on a hostile file.
+const MAX_DEPTH = 256
 
 const PREDEFINED_ENTITIES: Record<string, string> = Object.assign(Object.create(null), {
   lt: '<',
@@ -114,6 +113,13 @@ export function parse(input: string): Element {
   let root = null as Element | null
   let stack: Open[] = []
   let parent = null as Open | null
+
+  // The namespace of each prefix in scope, `''` is the default namespace. One map for the whole
+  // document, so looking up a prefix doesn't depend on how many elements declare namespaces.
+  let namespaces = new Map([
+    ['', ''],
+    ['xml', XML_NAMESPACE],
+  ])
 
   // Text and CDATA sections are one text node, until the next tag
   let buffer = ''
@@ -409,8 +415,7 @@ export function parse(input: string): Element {
     i += 1
     let tagName = name()
     let attributes: Record<string, string> = Object.create(null)
-    let namespaces = parent?.namespaces ?? DEFAULT_NAMESPACES
-    let declares = false
+    let declared: [prefix: string, namespace: string][] = []
     let prefixed: [name: string, offset: number][] = []
     let empty = false
 
@@ -450,9 +455,7 @@ export function parse(input: string): Element {
         if (value === XML_NAMESPACE || value === XMLNS_NAMESPACE) {
           fail(`Expected a namespace other than "${value}" as the default namespace`, offset)
         }
-        if (!declares) namespaces = Object.create(namespaces)
-        declares = true
-        namespaces[''] = value
+        declared.push(['', value])
       } else if (prefix === 'xmlns') {
         // [NSC: Reserved Prefixes and Namespace Names]
         if (local === 'xmlns' || value === XMLNS_NAMESPACE) {
@@ -464,18 +467,28 @@ export function parse(input: string): Element {
         // [NSC: No Prefix Undeclaring]
         if (value === '') fail(`Expected a namespace for the ${local} prefix, got ""`, offset)
 
-        if (!declares) namespaces = Object.create(namespaces)
-        declares = true
-        namespaces[local] = value
+        declared.push([local, value])
       } else if (prefix !== null) {
         prefixed.push([attributeName, offset])
       }
     }
 
+    if (stack.length === MAX_DEPTH) {
+      fail(`Expected at most ${MAX_DEPTH} nested elements, got another`, start)
+    }
+
+    // The declarations of an element apply to its own name and attributes too. An element declares
+    // a prefix at most once, because its attributes are unique.
+    let replaced: Replaced = []
+    for (let [prefix, namespace] of declared) {
+      replaced.push([prefix, namespaces.get(prefix)])
+      namespaces.set(prefix, namespace)
+    }
+
     // [NSC: Prefix Declared]
     let [prefix, local] = qualifiedName(tagName, start + 1)
     if (prefix === 'xmlns') fail(`Expected an element name without the xmlns prefix`, start + 1)
-    let namespace = namespaces[prefix ?? '']
+    let namespace = namespaces.get(prefix ?? '')
     if (namespace === undefined) fail(`Expected a declaration of the ${prefix} prefix`, start + 1)
 
     // [NSC: Attributes Unique], also when different prefixes are bound to the same namespace
@@ -483,7 +496,7 @@ export function parse(input: string): Element {
       let seen = new Set<string>()
       for (let [attributeName, offset] of prefixed) {
         let [prefix, local] = qualifiedName(attributeName, offset)
-        let namespace = namespaces[prefix!]
+        let namespace = namespaces.get(prefix!)
         if (namespace === undefined) fail(`Expected a declaration of the ${prefix} prefix`, offset)
         let expanded = `${namespace} ${local}`
         if (seen.has(expanded)) fail(`Expected one attribute ${local} in "${namespace}"`, offset)
@@ -491,7 +504,15 @@ export function parse(input: string): Element {
       }
     }
 
-    let node = element(local, attributes, [], namespace === '' ? null : namespace, prefix)
+    // `attributes` already has no prototype, so not `element()`, which copies them
+    let node: Element = {
+      kind: 'element',
+      name: local,
+      prefix,
+      namespace: namespace === '' ? null : namespace,
+      attributes,
+      nodes: [],
+    }
 
     if (parent) {
       flush()
@@ -502,9 +523,18 @@ export function parse(input: string): Element {
       root = node
     }
 
-    if (!empty) {
-      parent = { element: node, name: tagName, namespaces }
+    if (empty) {
+      restore(replaced)
+    } else {
+      parent = { element: node, name: tagName, replaced }
       stack.push(parent)
+    }
+  }
+
+  function restore(replaced: Replaced) {
+    for (let [prefix, namespace] of replaced) {
+      if (namespace === undefined) namespaces.delete(prefix)
+      else namespaces.set(prefix, namespace)
     }
   }
 
@@ -522,6 +552,7 @@ export function parse(input: string): Element {
     if (tagName !== parent.name) fail(`Expected </${parent.name}>, got </${tagName}>`, start)
 
     flush()
+    restore(parent.replaced)
     stack.pop()
     parent = stack[stack.length - 1] ?? null
   }

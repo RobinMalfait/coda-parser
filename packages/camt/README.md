@@ -30,7 +30,8 @@ Supplementary data (`SplmtryData`) may hold any XML, so its envelope stays an el
 availability of balances and entries, the technical input channel, card transactions, related
 remittance information and cash deposits have fields of their own.
 
-The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!DOCTYPE>`.
+The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!DOCTYPE>` and
+elements nested more than 256 deep.
 
 `sniff` tells whether a text looks like a camt.053 message, without parsing it: its first two
 elements are `Document` and `BkToCstmrStmt`, with or without a prefix or a namespace, in the first

@@ -54,6 +54,39 @@ it('scopes namespace declarations to their element', () => {
     ['e', 'urn:a'],
   ])
   expect((document.nodes[0] as any).nodes[0].namespace).toBe('urn:b')
+
+  // An empty element's declarations end with it too
+  let empty = parse(`<a xmlns:p="urn:1"><p:b xmlns:p="urn:2" xmlns:q="urn:3"/><p:c/></a>`)
+  expect(empty.nodes.map((node) => node.kind === 'element' && node.namespace)).toEqual([
+    'urn:2',
+    'urn:1',
+  ])
+  expect(() => parse(`<a><b xmlns:q="urn:3"/><q:c/></a>`)).toThrowError(
+    'Expected a declaration of the q prefix'
+  )
+})
+
+// Code that walks the result recursively, such as `JSON.stringify`, runs out of stack on a deep
+// enough file
+it('refuses elements nested more than 256 deep', () => {
+  let nested = (depth: number) => '<a>'.repeat(depth - 1) + '<a/>' + '</a>'.repeat(depth - 1)
+
+  expect(() => JSON.stringify(parse(nested(256)))).not.toThrow()
+  expect(() => parse(nested(257))).toThrowError(
+    'Expected at most 256 nested elements, got another on line 1, column 769'
+  )
+})
+
+// Each nested declaration made looking up a prefix walk all the elements above it: 20,000 of them
+// took 10 seconds
+it('refuses 20,000 nested namespace declarations at once', () => {
+  let xml =
+    Array.from({ length: 20_000 }, (_, i) => `<a xmlns:p${i}="urn:p">`).join('') +
+    '</a>'.repeat(20_000)
+
+  let start = performance.now()
+  expect(() => parse(xml)).toThrowError('Expected at most 256 nested elements')
+  expect(performance.now() - start).toBeLessThan(100)
 })
 
 it('reads references, CDATA sections and line breaks', () => {
