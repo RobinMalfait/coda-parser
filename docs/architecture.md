@@ -96,8 +96,8 @@ A pnpm workspace. The root holds what every package shares: Prettier, TypeScript
 `tsconfig.json` extends. `pnpm test`, `pnpm typecheck` and `pnpm build` run in every package.
 
 `pnpm inspect` in the root detects the format and the preset of real files, and shows the parser's
-own result next to the shared statements, or with `--sniff` only the format, the accounts, the
-balances and how many transactions there are. Until `read` exists, the script detects the format
+own result next to the shared statements, or with `--sniff` only the format, the accounts and
+how many statements and transactions there are. Until `read` exists, the script detects the format
 itself, with each parser's `sniff` and with the CSV presets and `guess`. A parser's own
 `pnpm inspect` runs the same script with its format.
 

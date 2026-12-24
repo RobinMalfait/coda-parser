@@ -5,7 +5,7 @@
 // pnpm inspect <files…> --preset be/kbc/csv  Read the files with one preset
 // pnpm inspect <files…> --account BE…        The account, for CSV exports without an account column
 // pnpm inspect <files…> --currency EUR       The currency, for CSV exports without a currency column
-// pnpm inspect <files…> --sniff              Only the format, the accounts and the balances
+// pnpm inspect <files…> --sniff              Only the format, the accounts and how many statements there are
 // pnpm inspect <files…> --json               Show the result as JSON
 //
 // `read` in bank-statements doesn't exist yet, so this detects the format itself, the way the
@@ -117,16 +117,13 @@ for (let file of positionals) {
 if (values.json) {
   console.log(
     JSON.stringify(
-      results.map(({ statements, parsed, ...result }) => ({
-        ...result,
-        ...(values.sniff ? {} : { parsed }),
-        statements:
-          typeof statements === 'string'
-            ? statements
-            : statements.map((statement) =>
-                values.sniff ? summary(statement) : withoutSource(statement)
-              ),
-      })),
+      results.map(({ statements, parsed, ...result }) =>
+        typeof statements === 'string'
+          ? { ...result, ...(values.sniff ? {} : { parsed }), statements }
+          : values.sniff
+            ? { ...result, ...summary(statements) }
+            : { ...result, parsed, statements: statements.map(withoutSource) }
+      ),
       null,
       2
     )
@@ -332,8 +329,16 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : `${error}`
 }
 
-function summary({ source, transactions, ...statement }: Statement) {
-  return { ...statement, transaction_count: transactions.length }
+function summary(statements: Statement[]) {
+  let accounts = new Map(statements.map(({ account }) => [JSON.stringify(account), account]))
+  return {
+    accounts: [...accounts.values()],
+    statement_count: statements.length,
+    transaction_count: statements.reduce(
+      (total, { transactions }) => total + transactions.length,
+      0
+    ),
+  }
 }
 
 // `parsed` already has what `source` holds
@@ -411,14 +416,40 @@ function resultNodes({
       value: dim(preset ? `by ${preset.id}` : `by the ${format} parser`),
       children: valueNodes(parsed),
     },
-    typeof statements === 'string'
-      ? { label: dim('statements'), value: warn(statements) }
-      : {
-          label: dim('statements'),
-          value: dim(`${statements.length}`),
-          children: statements.map(statementNode),
-        },
+    ...(typeof statements === 'string'
+      ? [{ label: dim('statements'), value: warn(statements) }]
+      : values.sniff
+        ? summaryNodes(summary(statements))
+        : [
+            {
+              label: dim('statements'),
+              value: dim(`${statements.length}`),
+              children: statements.map(statementNode),
+            },
+          ]),
   ].filter((node) => node !== false)
+}
+
+function summaryNodes({
+  accounts,
+  statement_count,
+  transaction_count,
+}: ReturnType<typeof summary>): Node[] {
+  return [
+    {
+      label: dim('accounts'),
+      value: dim(`${accounts.length}`),
+      children: accounts.map((account) => ({
+        label: join(
+          bold(account.iban ?? account.number),
+          account.currency,
+          account.bic && dim(account.bic)
+        ),
+      })),
+    },
+    { label: dim('statements'), value: `${statement_count}` },
+    { label: dim('transactions'), value: `${transaction_count}` },
+  ]
 }
 
 // The parser's own result, whatever its shape. Numbers in fields named like amounts are thousandths.
@@ -484,9 +515,7 @@ function statementNode(statement: Statement): Node {
     ),
     children: [
       balanceNode('Opening balance', statement.opening_balance),
-      ...(values.sniff
-        ? [{ label: 'Transactions', value: `${statement.transactions.length}` }]
-        : statement.transactions.map(transactionNode)),
+      ...statement.transactions.map(transactionNode),
       balanceNode('Closing balance', statement.closing_balance),
     ],
   }

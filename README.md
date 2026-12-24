@@ -32,8 +32,8 @@ pnpm --silent inspect path/to/file.csv --json
 ```
 
 `pnpm inspect` in a parser's package reads the files as that format only. `--sniff` shows only the
-format, the accounts and the balances. It takes `--preset`, `--account` and `--currency` too, see
-[`scripts/inspect.ts`](./scripts/inspect.ts).
+format, the accounts and how many statements and transactions there are. It takes `--preset`,
+`--account` and `--currency` too, see [`scripts/inspect.ts`](./scripts/inspect.ts).
 
 Each package has its own version and changelog, and is released on its own:
 
