@@ -115,6 +115,24 @@ describe('parse', () => {
     expect(transactions.map((row) => row.amount)).toEqual([5000, -8450, -8450])
   })
 
+  it('reads a zero debit as 0, not -0', () => {
+    let { transactions } = parse('Datum;credit;debet\n01/02/2026;;0,00\n', {
+      ...options,
+      columns: { booking_date: 'Datum', amount: { credit: 'credit', debit: 'debet' } },
+    })
+
+    expect(Object.is(transactions[0].amount, 0)).toBe(true)
+  })
+
+  it('leaves out an optional column given as undefined', () => {
+    let { transactions } = parse('Datum;Bedrag\n01/02/2026;1\n', {
+      ...options,
+      columns: { booking_date: 'Datum', amount: 'Bedrag', currency: undefined },
+    })
+
+    expect(transactions[0]).toMatchObject({ amount: 1000, currency: null })
+  })
+
   it('reads UTF-8, with or without a byte order mark, and Windows-1252', () => {
     let utf8 = new TextEncoder().encode('Datum;Bedrag;Naam\n01/02/2026;1;Café €\n')
     let bom = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8])
@@ -133,6 +151,25 @@ describe('parse', () => {
       expect(transactions[0].cells[2]).toBe('Café €')
     }
     expect(decode(new Uint8Array([0x93, 0x41, 0x94]))).toBe('“A”')
+    // The WHATWG Encoding Standard's index-windows-1252: the 5 unassigned bytes stay the C1 control
+    // characters of the same value
+    expect(decode(new Uint8Array([0x81, 0x8a, 0x8d, 0x8f, 0x90, 0x9d, 0x9f, 0xff]))).toBe(
+      '\u0081\u0160\u008d\u008f\u0090\u009d\u0178\u00ff'
+    )
+  })
+
+  it('decodes 20 MB of Windows-1252 in well under a second', () => {
+    // `Café` and a line break, over and over: one character per byte took 2.6 s
+    let bytes = new Uint8Array(20_000_000)
+    for (let i = 0; i < bytes.length; i += 5) bytes.set([0x43, 0x61, 0x66, 0xe9, 0x0a], i)
+
+    let start = performance.now()
+    let text = decode(bytes)
+    let elapsed = performance.now() - start
+
+    expect(text.slice(0, 5)).toBe('Café\n')
+    expect(text).toHaveLength(bytes.length)
+    expect(elapsed).toBeLessThan(1000)
   })
 
   it.each([

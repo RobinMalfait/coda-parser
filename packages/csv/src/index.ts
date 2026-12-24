@@ -76,6 +76,8 @@ export function parse(input: string | Uint8Array, options: Options): Table {
 
   let names: string[] = []
   for (let value of Object.values(columns)) {
+    // An optional column can be given as `undefined`, which `strict` allows
+    if (value === undefined) continue
     if (typeof value === 'string') names.push(value)
     else if (Array.isArray(value)) names.push(...value)
     else names.push(value.credit, value.debit)
@@ -176,8 +178,9 @@ export function parse(input: string | Uint8Array, options: Options): Table {
         throw new Error(`Expected a positive amount in column "${credit.name}" on line ${line}`)
       }
       // Banks write what goes out as a positive number in some exports and with a minus in others,
-      // such as KBC's `debet`. It's money that went out either way.
-      signed = inflow ?? -Math.abs(outflow!)
+      // such as KBC's `debet`. It's money that went out either way. Not `-Math.abs(…)`, because that
+      // results in `-0` when the debit is zero.
+      signed = inflow ?? 0 - Math.abs(outflow!)
     }
 
     let address: string[] = []
