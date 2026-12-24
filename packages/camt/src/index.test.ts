@@ -719,6 +719,36 @@ describe('throws with the element', () => {
       'Expected one MsgId in Document/BkToCstmrStmt/GrpHdr',
     ],
     [['camt.053.001.08', 'camt.052.001.08'], 'Expected a camt.053 message, got camt.052.001.08'],
+    // `Date.UTC` reads the years 0 to 99 as 1900 to 1999, and xs:date has no year 0
+    [
+      ['<Dt>2026-12-23</Dt>', '<Dt>0004-02-29</Dt>'],
+      'Expected a date, got "0004-02-29" in Document/BkToCstmrStmt/Stmt[1]/Bal[1]/Dt/Dt',
+    ],
+    [
+      ['2026-12-24T10:30:00+01:00', '0000-12-24T10:30:00+01:00'],
+      'Expected a date and time, got "0000-12-24T10:30:00+01:00" in Document/BkToCstmrStmt/GrpHdr/CreDtTm',
+    ],
+    // XML Schema allows time zones from -14:00 to +14:00
+    [
+      ['2026-12-24T10:30:00+01:00', '2026-12-24T10:30:00+14:30'],
+      'Expected a date and time, got "2026-12-24T10:30:00+14:30" in Document/BkToCstmrStmt/GrpHdr/CreDtTm',
+    ],
+    // EntryStatus2Code, up to version 07
+    [
+      ['<Sts><Cd>BOOK</Cd></Sts>', '<Sts>BOOk</Sts>'],
+      'Expected one of BOOK, PDNG, INFO, got "BOOk" in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Sts',
+    ],
+    [
+      ['<Br>DEBT</Br>', '<Br>DEBT</Br><Tp><Cd>BRKF</Cd><Prtry><Id>FEE</Id></Prtry></Tp>'],
+      'Expected either a Cd or a Prtry in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Chrgs[1]/Rcrd[1]/Tp',
+    ],
+    [
+      [
+        '</Chrgs>',
+        '</Chrgs><Intrst><Rcrd><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Rate><Tp><Pctg>1.5</Pctg><Othr>Fixed</Othr></Tp></Rate></Rcrd></Intrst>',
+      ],
+      'Expected either a Pctg or an Othr in Document/BkToCstmrStmt/Stmt[1]/Ntry[1]/Intrst[1]/Rcrd[1]/Rate[1]/Tp',
+    ],
   ])('%j', ([search, replace], message) => {
     expect(() => parse(VERSION_08.replace(search, replace))).toThrowError(new Error(message))
   })
@@ -729,6 +759,10 @@ describe('throws with the element', () => {
     )
   })
 })
+
+// The bank transaction code of the entry in VERSION_08
+const ESCT =
+  '<BkTxCd><Domn><Cd>PMNT</Cd><Fmly><Cd>ICDT</Cd><SubFmlyCd>ESCT</SubFmlyCd></Fmly></Domn></BkTxCd>'
 
 describe('checks the summary', () => {
   let summary = (totals: string) =>
@@ -764,8 +798,67 @@ describe('checks the summary', () => {
       '<TtlCdtNtries><NbOfNtries>1</NbOfNtries></TtlCdtNtries>',
       'Expected 0 entries, got 1 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlCdtNtries/NbOfNtries',
     ],
+    [
+      '<TtlNtries><TtlNetNtryAmt>12.50</TtlNetNtryAmt></TtlNtries>',
+      'Expected a net amount of -12.500, got 12.500 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtries',
+    ],
+    [
+      '<TtlNtries><TtlNetNtryAmt>-12.50</TtlNetNtryAmt><CdtDbtInd>DBIT</CdtDbtInd></TtlNtries>',
+      'Expected an amount, got "-12.50" in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtries/TtlNetNtryAmt',
+    ],
+    [
+      `<TtlNtriesPerBkTxCd><NbOfNtries>2</NbOfNtries>${ESCT}</TtlNtriesPerBkTxCd>`,
+      'Expected 1 entries, got 2 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtriesPerBkTxCd[1]/NbOfNtries',
+    ],
+    [
+      `<TtlNtriesPerBkTxCd><NbOfNtries>1</NbOfNtries>${ESCT}</TtlNtriesPerBkTxCd><TtlNtriesPerBkTxCd><Sum>1.00</Sum><BkTxCd><Prtry><Cd>01-50-000</Cd></Prtry></BkTxCd></TtlNtriesPerBkTxCd>`,
+      'Expected a sum of 0.000, got 1.000 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtriesPerBkTxCd[2]/Sum',
+    ],
+    [
+      `<TtlNtriesPerBkTxCd><DbtNtries><Sum>12.49</Sum></DbtNtries>${ESCT}</TtlNtriesPerBkTxCd>`,
+      'Expected a sum of 12.500, got 12.490 in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtriesPerBkTxCd[1]/DbtNtries/Sum',
+    ],
   ])('%s', (totals, message) => {
     expect(() => parse(summary(totals))).toThrowError(new Error(message))
+  })
+
+  // Version 02 writes the net amount with a sign when it has no credit debit indicator
+  it('accepts a negative net amount without a credit debit indicator', () => {
+    let message = parse(summary('<TtlNtries><TtlNetNtryAmt>-12.50</TtlNetNtryAmt></TtlNtries>'))
+    expect(message.statements[0].summary?.total?.net).toEqual({
+      amount: -12500,
+      credit_debit: null,
+    })
+  })
+
+  // A forecast counts entries that aren't in the statement, and a date doesn't say which one
+  it("doesn't check forecasts and totals for a date", () => {
+    expect(() =>
+      parse(
+        summary(
+          `<TtlNtriesPerBkTxCd><NbOfNtries>9</NbOfNtries><FcstInd>true</FcstInd>${ESCT}</TtlNtriesPerBkTxCd><TtlNtriesPerBkTxCd><NbOfNtries>9</NbOfNtries>${ESCT}<Dt><Dt>2026-12-24</Dt></Dt></TtlNtriesPerBkTxCd>`
+        )
+      )
+    ).not.toThrow()
+  })
+
+  // Past 9,007,199,254,740.991 the credits round to 9,007,199,254,740.992, so the net amount of
+  // 0.001 matched although it is 0.002
+  it('throws when the entries add up past the safe integers', () => {
+    let entry = (amount: string, creditDebit: string) =>
+      `<Ntry><Amt Ccy="EUR">${amount}</Amt><CdtDbtInd>${creditDebit}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>${ESCT}</Ntry>`
+    let entries =
+      entry('9007199254740.991', 'CRDT') +
+      entry('0.002', 'CRDT') +
+      entry('9007199254740.991', 'DBIT')
+    let xml = VERSION_08.replace(
+      /<Ntry>[\s\S]*<\/Ntry>/,
+      `<TxsSummry><TtlNtries><TtlNetNtry><Amt>0.001</Amt><CdtDbtInd>CRDT</CdtDbtInd></TtlNetNtry></TtlNtries></TxsSummry>${entries}`
+    )
+
+    expect(() => parse(xml)).toThrowError(
+      'Expected entries that add up to a smaller amount in Document/BkToCstmrStmt/Stmt[1]/TxsSummry/TtlNtries'
+    )
   })
 })
 

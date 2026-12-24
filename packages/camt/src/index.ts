@@ -9,6 +9,7 @@
 // namespace and some banks leave it out. Where a later version changed an element, both forms are
 // read. Element names in comments are those of the schemas, such as `Ntry/BkTxCd/Prtry`.
 
+import { isoDate } from '@robinmalfait/bank-statement-core'
 import { parse as parseXml, type Element } from './xml.ts'
 
 export type Message = ReturnType<typeof parse>
@@ -354,16 +355,21 @@ function readSummary(node: Node) {
   let sum = (node: Node) => optional(node, 'Sum', decimalAmount)
   let totals = (node: Node) => ({ count: count(node), sum: sum(node) })
 
-  // TtlNetNtryAmt and CdtDbtInd up to version 03, TtlNetNtry from version 04 on
+  // TtlNetNtryAmt and CdtDbtInd up to version 03, TtlNetNtry from version 04 on. TtlNetNtryAmt is a
+  // DecimalNumber, which can be negative, and its CdtDbtInd is optional: a negative amount with
+  // one would say it twice, or contradict it.
   let net = (node: Node) =>
     optional(node, 'TtlNetNtry', (node) => ({
       amount: required(node, 'Amt', decimalAmount),
       credit_debit: required(node, 'CdtDbtInd', creditDebit),
     })) ??
-    optional(node, 'TtlNetNtryAmt', (amount) => ({
-      amount: decimalAmount(amount),
-      credit_debit: optional(node, 'CdtDbtInd', creditDebit),
-    }))
+    optional(node, 'TtlNetNtryAmt', (amount) => {
+      let credit_debit = optional(node, 'CdtDbtInd', creditDebit)
+      return {
+        amount: credit_debit === null ? signedDecimalAmount(amount) : decimalAmount(amount),
+        credit_debit,
+      }
+    })
 
   return {
     total: optional(node, 'TtlNtries', (node) => ({
@@ -387,48 +393,97 @@ function readSummary(node: Node) {
   }
 }
 
+type ReadEntry = ReturnType<typeof readEntry>
+type Totals = {
+  count: number | null
+  sum: number | null
+  net?: { amount: number; credit_debit: CreditDebit | null } | null
+}
+
 // The summary counts the entries of this statement, without regard to their currency
-function checkSummary(
-  summary: ReturnType<typeof readSummary>,
-  entries: ReturnType<typeof readEntry>[],
-  path: string
+function checkSummary(summary: ReturnType<typeof readSummary>, entries: ReadEntry[], path: string) {
+  checkTotals(summary.total, entries, `${path}/TtlNtries`)
+  checkTotals(summary.credits, credits(entries), `${path}/TtlCdtNtries`)
+  checkTotals(summary.debits, debits(entries), `${path}/TtlDbtNtries`)
+
+  // A forecast counts entries that aren't in the statement yet, and the date of a group doesn't say
+  // whether it's the booking date or the value date of its entries, so those groups stay unchecked
+  summary.per_bank_transaction_code.forEach((group, i) => {
+    if (group.forecast === true || group.date !== null) return
+    let found = entries.filter((entry) =>
+      isSameCode(group.bank_transaction_code, entry.bank_transaction_code)
+    )
+    let groupPath = `${path}/TtlNtriesPerBkTxCd[${i + 1}]`
+    checkTotals(group, found, groupPath)
+    checkTotals(group.credits, credits(found), `${groupPath}/CdtNtries`)
+    checkTotals(group.debits, debits(found), `${groupPath}/DbtNtries`)
+  })
+}
+
+function checkTotals(totals: Totals | null, entries: ReadEntry[], path: string) {
+  if (totals === null) return
+
+  if (totals.count !== null && totals.count !== entries.length) {
+    throw new Error(`Expected ${entries.length} entries, got ${totals.count} in ${path}/NbOfNtries`)
+  }
+  if (totals.sum !== null) {
+    let expected = sum(entries, path)
+    if (totals.sum !== expected) {
+      throw new Error(
+        `Expected a sum of ${formatAmount(expected)}, got ${formatAmount(totals.sum)} in ${path}/Sum`
+      )
+    }
+  }
+  if (totals.net) {
+    let { amount, credit_debit } = totals.net
+    let expected = sum(credits(entries), path) - sum(debits(entries), path)
+    let found = credit_debit === 'DBIT' ? 0 - amount : amount
+    if (found !== expected) {
+      throw new Error(
+        `Expected a net amount of ${formatAmount(expected)}, got ${formatAmount(found)} in ${path}`
+      )
+    }
+  }
+}
+
+function credits(entries: ReadEntry[]) {
+  return entries.filter((entry) => entry.credit_debit === 'CRDT')
+}
+
+function debits(entries: ReadEntry[]) {
+  return entries.filter((entry) => entry.credit_debit === 'DBIT')
+}
+
+// Past the safe integers, a total would be rounded and could match a wrong one
+function sum(entries: ReadEntry[], path: string) {
+  let total = 0
+  for (let entry of entries) {
+    total += entry.amount.value
+    if (!Number.isSafeInteger(total)) {
+      throw new Error(`Expected entries that add up to a smaller amount in ${path}`)
+    }
+  }
+  return total
+}
+
+// An entry is in a group when it has the codes of the group, the domain, the proprietary code, or
+// both
+function isSameCode(
+  group: ReadEntry['bank_transaction_code'],
+  entry: ReadEntry['bank_transaction_code']
 ) {
-  let credits = entries.filter((entry) => entry.credit_debit === 'CRDT')
-  let debits = entries.filter((entry) => entry.credit_debit === 'DBIT')
-  let sum = (entries: ReturnType<typeof readEntry>[]) =>
-    entries.reduce((total, entry) => total + entry.amount.value, 0)
-
-  function check(
-    name: string,
-    totals: { count: number | null; sum: number | null } | null,
-    entries: ReturnType<typeof readEntry>[]
-  ) {
-    if (totals?.count != null && totals.count !== entries.length) {
-      throw new Error(
-        `Expected ${entries.length} entries, got ${totals.count} in ${path}/${name}/NbOfNtries`
-      )
-    }
-    if (totals?.sum != null && totals.sum !== sum(entries)) {
-      throw new Error(
-        `Expected a sum of ${formatAmount(sum(entries))}, got ${formatAmount(totals.sum)} in ${path}/${name}/Sum`
-      )
-    }
-  }
-
-  check('TtlNtries', summary.total, entries)
-  check('TtlCdtNtries', summary.credits, credits)
-  check('TtlDbtNtries', summary.debits, debits)
-
-  let net = sum(credits) - sum(debits)
-  if (summary.total?.net) {
-    let { amount, credit_debit } = summary.total.net
-    let found = credit_debit === 'DBIT' ? -amount : amount
-    if (found !== net) {
-      throw new Error(
-        `Expected a net amount of ${formatAmount(net)}, got ${formatAmount(found)} in ${path}/TtlNtries`
-      )
-    }
-  }
+  let { domain, proprietary } = group
+  return (
+    (domain === null ||
+      (entry.domain !== null &&
+        entry.domain.code === domain.code &&
+        entry.domain.family.code === domain.family.code &&
+        entry.domain.family.sub_family === domain.family.sub_family)) &&
+    (proprietary === null ||
+      (entry.proprietary !== null &&
+        entry.proprietary.code === proprietary.code &&
+        entry.proprietary.issuer === proprietary.issuer))
+  )
 }
 
 // ReportEntry2 and later
@@ -438,12 +493,12 @@ function readEntry(node: Node) {
     amount: required(node, 'Amt', amount),
     credit_debit: required(node, 'CdtDbtInd', creditDebit),
     reversal: optional(node, 'RvslInd', boolean),
-    // BOOK, PDNG or INFO. A code up to version 07, a choice of a code or a proprietary one from
-    // version 08 on.
+    // EntryStatus2Code up to version 07: BOOK, PDNG or INFO. From version 08 on a choice of an
+    // external code or a proprietary one.
     status: required(node, 'Sts', (node) =>
       node.element.nodes.some((child) => child.kind === 'element')
         ? code(node)
-        : { type: 'code' as const, value: text(node) }
+        : { type: 'code' as const, value: oneOf(node, ['BOOK', 'PDNG', 'INFO'] as const) }
     ),
     booking_date: optional(node, 'BookgDt', dateOrDateTime),
     value_date: optional(node, 'ValDt', dateOrDateTime),
@@ -663,13 +718,17 @@ function readCharges(node: Node) {
     amount: required(node, 'Amt', amount),
     credit_debit: optional(node, 'CdtDbtInd', creditDebit),
     included: optional(node, 'ChrgInclInd', boolean),
+    // ChargeType2Choice and later
     type: optional(node, 'Tp', (node) => {
+      let value = optional(node, 'Cd', text)
       let proprietary = optional(node, 'Prtry', (node) => ({
         type: 'proprietary' as const,
         id: required(node, 'Id', text),
         issuer: optional(node, 'Issr', text),
       }))
-      return proprietary ?? { type: 'code' as const, value: required(node, 'Cd', text) }
+      if (value !== null && proprietary === null) return { type: 'code' as const, value }
+      if (proprietary !== null && value === null) return proprietary
+      throw new Error(`Expected either a Cd or a Prtry in ${node.path}`)
     }),
     rate: optional(node, 'Rate', rate),
     bearer: optional(node, 'Br', (node) => oneOf(node, ['DEBT', 'CRED', 'SHAR', 'SLEV'] as const)),
@@ -704,11 +763,16 @@ function readInterest(node: Node) {
     amount: required(node, 'Amt', amount),
     credit_debit: required(node, 'CdtDbtInd', creditDebit),
     type: optional(node, 'Tp', code),
+    // RateType4Choice
     rates: all(node, 'Rate', (node) =>
       required(node, 'Tp', (node) => {
         let percentage = optional(node, 'Pctg', rate)
-        if (percentage !== null) return { type: 'percentage' as const, value: percentage }
-        return { type: 'other' as const, value: required(node, 'Othr', text) }
+        let other = optional(node, 'Othr', text)
+        if (percentage !== null && other === null) {
+          return { type: 'percentage' as const, value: percentage }
+        }
+        if (other !== null && percentage === null) return { type: 'other' as const, value: other }
+        throw new Error(`Expected either a Pctg or an Othr in ${node.path}`)
       })
     ),
     period: optional(node, 'FrToDt', readPeriod),
@@ -1108,8 +1172,17 @@ function amount(node: Node): Amount {
 // allowed.
 function decimalAmount(node: Node) {
   let found = value(node)
+  if (found.charCodeAt(0) === DASH) {
+    throw new Error(`Expected an amount, got "${found}" in ${node.path}`)
+  }
+  return signedDecimalAmount(node)
+}
+
+// A DecimalNumber that may be negative, as whole thousandths
+function signedDecimalAmount(node: Node) {
+  let found = value(node)
   let parsed = decimal(found)
-  if (parsed === null || parsed.negative) {
+  if (parsed === null) {
     throw new Error(`Expected an amount, got "${found}" in ${node.path}`)
   }
 
@@ -1130,7 +1203,8 @@ function decimalAmount(node: Node) {
   if (!Number.isSafeInteger(thousandths)) {
     throw new Error(`Expected a smaller amount, got "${found}" in ${node.path}`)
   }
-  return thousandths
+  // Not `-thousandths`, which is `-0` for an amount of zero
+  return parsed.negative ? 0 - thousandths : thousandths
 }
 
 // PercentageRate and BaseOneRate are rates, not money, so they stay regular numbers
@@ -1258,12 +1332,12 @@ function isDate(value: string) {
     return false
   }
 
-  // Day 0 of the next month is the last day of this month
-  let year = Number(value.slice(0, 4))
-  let month = Number(value.slice(5, 7))
-  let day = Number(value.slice(8, 10))
-  let lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  return month >= 1 && month <= 12 && day >= 1 && day <= lastDay
+  try {
+    isoDate(Number(value.slice(0, 4)), Number(value.slice(5, 7)), Number(value.slice(8, 10)))
+    return true
+  } catch {
+    return false
+  }
 }
 
 // Nothing, `Z`, or `+hh:mm` or `-hh:mm` up to 14:00, from `start` to the end
@@ -1277,7 +1351,7 @@ function isTimeZone(value: string, start: number) {
     start + 6 === value.length &&
     isNumber(value, start + 1, 2, 14) &&
     value.charCodeAt(start + 3) === COLON &&
-    isNumber(value, start + 4, 2, 59)
+    isNumber(value, start + 4, 2, value.startsWith('14', start + 1) ? 0 : 59)
   )
 }
 
