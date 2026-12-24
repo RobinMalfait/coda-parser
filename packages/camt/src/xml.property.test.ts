@@ -270,9 +270,11 @@ it('refuses broken XML the same as an established XML parser', async () => {
       }
 
       // saxes allows a processing instruction target without white space after it, which
-      // `[16] PI` requires
+      // `[16] PI` requires, and a local name such as `-a` in `p:-a`, which `[4] NCName` doesn't
       if (ours.error && !theirs.error) {
-        expect(ours.error.message).toMatch(/^Expected "\?>", got "\?/)
+        expect(ours.error.message).toMatch(
+          /^Expected "\?>", got "\?|^Expected a local name that starts with a letter or "_"/
+        )
         return
       }
 
