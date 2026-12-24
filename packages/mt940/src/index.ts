@@ -5,6 +5,8 @@
 // - ING Format Description Structured MT940 & MT942 (Version 4), v6.0: Message Header and Footer,
 //   page 12, for the blocks around the message, which the Message Reference Guide doesn't describe.
 
+export { sniff, toStatements } from './statements.ts'
+
 export type Statement = ReturnType<typeof parseMessage>
 export type Transaction = Statement['transactions'][number]
 export type Balance = ReturnType<typeof parseBalance>

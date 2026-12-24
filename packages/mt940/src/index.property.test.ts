@@ -1,6 +1,7 @@
 import * as fc from 'fast-check'
 import { expect, it } from 'vitest'
-import { parse } from '.'
+import { isValidIban } from '@robinmalfait/bank-statement-core'
+import { parse, sniff, toStatements } from '.'
 
 // The generators write each field from its format in the specification, e.g. `1!a6!n3!a15d` for a
 // balance, and know the expected value from what they wrote. They don't share code with the parser.
@@ -313,6 +314,100 @@ it('should throw when a digit of an amount changes', () => {
         expect(() => parse(lines.with(line, changed).join('\n'))).toThrow(
           /^Expected the closing balance to be -?\d+, got -?\d+ on line \d+$/
         )
+      }
+    )
+  )
+})
+
+it('should recognize every statement', () => {
+  fc.assert(
+    fc.property(statement, fc.constantFrom('\n', '\r\n'), ({ lines }, newline) => {
+      expect(sniff(lines.join(newline))).toBe(true)
+    })
+  )
+})
+
+it('should map every statement to the shared shape', () => {
+  fc.assert(
+    fc.property(statement, ({ lines, expected }) => {
+      let [mapped] = toStatements(parse(lines.join('\n')))
+      let { currency } = expected.opening_balance
+
+      expect(mapped.account.number).toBe(expected.account.identification)
+      expect(mapped.account.currency).toBe(currency)
+      expect(mapped.opening_balance).toEqual({
+        amount: expected.opening_balance.amount,
+        currency,
+        date: expected.opening_balance.date,
+      })
+      expect(mapped.closing_balance).toEqual({
+        amount: expected.closing_balance.amount,
+        currency,
+        date: expected.closing_balance.date,
+      })
+      expect(
+        mapped.transactions.map((transaction) => ({
+          amount: transaction.amount,
+          currency: transaction.currency,
+          booking_date: transaction.booking_date,
+          value_date: transaction.value_date,
+          code: transaction.code.proprietary?.code,
+          reversal: transaction.return !== null,
+          communication: transaction.communication,
+        }))
+      ).toEqual(
+        expected.transactions.map((transaction) => ({
+          amount: transaction.amount,
+          currency,
+          booking_date: transaction.entry_date,
+          value_date: transaction.value_date,
+          code: transaction.transaction_type + transaction.identification_code,
+          reversal: transaction.mark.startsWith('R'),
+          communication: transaction.information && {
+            type: 'unstructured',
+            value: transaction.information,
+          },
+        }))
+      )
+
+      // The amounts are whole numbers that add up to the closing balance
+      let total = mapped.opening_balance!.amount
+      for (let { amount } of mapped.transactions) {
+        expect(Number.isSafeInteger(amount)).toBe(true)
+        total += amount
+      }
+      expect(total).toBe(mapped.closing_balance!.amount)
+
+      if (mapped.account.iban !== null) expect(isValidIban(mapped.account.iban)).toBe(true)
+    })
+  )
+})
+
+// ISO 13616: the check digits make the IBAN, with its first 4 characters moved to the end and every
+// letter written as a number (A = 10, …, Z = 35), leave 1 when divided by 97
+let iban = fc
+  .tuple(fc.stringMatching(/^[A-Z]{2}$/), fc.stringMatching(/^[A-Z0-9]{10,30}$/))
+  .map(([country, bban]) => {
+    let digits = [...`${bban}${country}00`].map((char) => parseInt(char, 36)).join('')
+    let check = `${98n - (BigInt(digits) % 97n)}`.padStart(2, '0')
+    return `${country}${check}${bban}`
+  })
+
+it('should read the IBAN in the account identification, with or without the currency', () => {
+  fc.assert(
+    fc.property(
+      statement,
+      iban,
+      fc.constantFrom('', ' ', '/'),
+      fc.boolean(),
+      ({ lines, expected }, iban, separator, withCurrency) => {
+        let currency = expected.opening_balance.currency
+        let account = withCurrency ? `${iban}${separator}${currency}` : iban
+        let index = lines.findIndex((line) => line.startsWith(':25'))
+        let tag = lines[index].slice(0, lines[index].indexOf(':', 1) + 1)
+
+        let [mapped] = toStatements(parse(lines.with(index, `${tag}${account}`).join('\n')))
+        expect(mapped.account).toMatchObject({ number: account, iban, currency })
       }
     )
   )
