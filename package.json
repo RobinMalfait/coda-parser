@@ -1,6 +1,6 @@
 {
   "name": "coda-parser",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Parse and create Belgian CODA (.cod) bank statements",
   "type": "module",
   "exports": {

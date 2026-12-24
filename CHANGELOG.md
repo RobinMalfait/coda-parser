@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-24
+
 ### Fixed
 
 - Throw when a date in a structured communication is incomplete, instead of returning a wrong date
@@ -70,5 +72,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix multiple fields that were read from the wrong position or with the wrong number of decimals, e.g. the old balance and the `sequence_number` of movements
 - Fix counterparty accounts and unknown dates
 
-[unreleased]: https://github.com/RobinMalfait/coda-parser/compare/v1.0.0...HEAD
+[unreleased]: https://github.com/RobinMalfait/coda-parser/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/RobinMalfait/coda-parser/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/RobinMalfait/coda-parser/releases/tag/v1.0.0
