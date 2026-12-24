@@ -72,6 +72,57 @@ its check. Nothing after the parser checks them again.
 The parsers are written by hand instead of with a schema library, because they follow a
 specification's exact positions and codes, and they have to stay fast and free of dependencies.
 
+Package code reads text with a parser, not with regular expressions. A parser is one pass over
+`input.charCodeAt(i)` that compares against named constants, like Tailwind CSS's `css-parser.ts`:
+
+```ts
+const SLASH = 0x2f
+
+// ❌ The grammar is hidden in the pattern, and a mismatch can't say where it went wrong.
+let match = /^(\d{3})\/?(\d{4})\/?(\d{5})$/.exec(value)
+
+// ✅ Each rule is a branch, with a comment that says why it's there.
+for (let i = 0; i < input.length; i++) {
+  let char = input.charCodeAt(i)
+  if (isDigit(char)) {
+    digits += input[i]
+  }
+
+  // The slashes are optional, but only after the 3rd and the 7th digit
+  else if (char === SLASH && (digits.length === 3 || digits.length === 7)) {
+    continue
+  } else {
+    return null
+  }
+}
+```
+
+A parser reads in linear time, so a hostile file can't make it backtrack for seconds. It can say
+where it stopped, and it's faster: the amount parser in `core` reads 60,000 amounts in 9 ms, where
+the regular expression took 14 ms. Tests may still use a regular expression, as an oracle written
+independently of the parser.
+
+Mutate what you created, never what you were given. A parser builds its result as it reads, so it
+pushes to its own arrays and sets fields on its own objects instead of spreading a copy for every
+change. What came in from the caller, like the options, a preset or the statements passed to
+`stringify`, is never changed:
+
+```ts
+// ❌ Copies the whole list for every movement, and the array is ours anyway.
+movements = [...movements, movement]
+statement = { ...statement, closing_balance: balance }
+
+// ✅ The parser created both, so nobody else holds them yet.
+movements.push(movement)
+statement.closing_balance = balance
+
+// ❌ Changes the caller's preset.
+preset.options.decimal = ','
+
+// ✅ A copy, because the preset belongs to the caller.
+let options = { ...preset.options, decimal: ',' }
+```
+
 ## 5. Money is never a float
 
 Amounts are whole numbers in thousandths, as a `number`, together with their currency. See

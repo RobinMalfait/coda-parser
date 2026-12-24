@@ -5,8 +5,7 @@ packages/coda             @robinmalfait/coda-parser: Belgian CODA statements, re
 packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements (empty for now)
 packages/bank-statements  @robinmalfait/bank-statements: everything in one package. Reads any
                           export, holds the presets and re-exports every parser (empty for now)
-packages/core             @robinmalfait/bank-statement-core: the shared types and helpers (added
-                          once a second package needs them)
+packages/core             @robinmalfait/bank-statement-core: the shared types and helpers
 ```
 
 Each package is published on its own, with its own version, changelog and tags
@@ -97,6 +96,10 @@ A pnpm workspace. The root holds what every package shares: Prettier, TypeScript
 A package's `tsconfig.build.json` only has the `ESNext` lib and no `types`, so the published code
 can't use Node or DOM APIs by accident and works everywhere. Builds bundle each package with Bun and
 write its types with `tsc`.
+
+A package that others in the workspace import points its `exports` at its `src/` files, and its
+`publishConfig.exports` at `dist/`, which pnpm swaps in when it publishes. Tests and type checks then
+read each other's source directly, without building first.
 
 ## Releasing
 

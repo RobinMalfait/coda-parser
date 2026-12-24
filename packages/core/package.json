@@ -1,0 +1,42 @@
+{
+  "name": "@robinmalfait/bank-statement-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared types and helpers for bank statement parsers",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./be": "./src/be.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "tdd": "vitest watch",
+    "build": "rm -rf dist && bun build ./src/index.ts ./src/be.ts --outdir dist --target browser --format esm --minify && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "author": "Robin Malfait",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RobinMalfait/bank-statements.git",
+    "directory": "packages/core"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./be": {
+        "types": "./dist/be.d.ts",
+        "import": "./dist/be.js"
+      }
+    }
+  }
+}
