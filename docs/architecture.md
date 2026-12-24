@@ -48,7 +48,7 @@ Node, Bun and Deno has, to unpack it.
   and the options for `csv-parser`. An MT940 preset is code, a `parse` and `toStatements` that wrap
   the MT940 parser's, and isn't exported from the package yet.
 - **Detection** works out the format and the bank of a file, parses it with the best match, and says
-  how sure it is: `verified` when the balances add up, `likely` when a preset matched without
+  how sure it is: `verified` when the balances add up in one currency, `likely` when a preset matched without
   balances to check, and `guess` when it inferred the columns of an unknown CSV. It lives in
   `scripts/inspect.ts` until `read` exists, which will also work out the container and the encoding.
 
