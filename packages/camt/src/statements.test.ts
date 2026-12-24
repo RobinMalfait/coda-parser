@@ -22,7 +22,7 @@ describe('maps the Febelfin examples', () => {
         currency: 'EUR',
       },
       sequence: '130',
-      created_at: '2009-05-12T00:00:00',
+      created_at: '2009-05-12',
       opening_balance: { amount: 1773750, currency: 'EUR', date: '2009-04-28' },
       closing_balance: { amount: -275707770, currency: 'EUR', date: '2009-04-29' },
     })
@@ -248,7 +248,8 @@ describe('maps version 08', () => {
       account: { number: '0123456789', iban: null, bic: null, currency: 'CHF' },
       // The electronic sequence number is no legal sequence number
       sequence: null,
-      created_at: '2026-12-24T10:30:00+01:00',
+      // The date as written, not moved to UTC
+      created_at: '2026-12-24',
       opening_balance: { amount: -100000, currency: 'CHF', date: '2026-12-23' },
       closing_balance: null,
     })
@@ -308,6 +309,19 @@ describe('maps version 08', () => {
     expect(transaction.source).toMatchObject({ details: [{ transactions: [{}, {}] }] })
   })
 
+  it('maps a debit of zero to 0, not -0', () => {
+    let [statement] = toStatements(
+      parse(
+        VERSION_08.replace('<Amt Ccy="CHF">100.00</Amt>', '<Amt Ccy="CHF">0</Amt>').replaceAll(
+          '12.50',
+          '0'
+        )
+      )
+    )
+    expect(Object.is(statement.opening_balance?.amount, 0)).toBe(true)
+    expect(Object.is(statement.transactions[0].amount, 0)).toBe(true)
+  })
+
   it('maps a returned payment to its debtor', () => {
     expect(statement.transactions[1]).toMatchObject({
       amount: 20000,
@@ -338,6 +352,14 @@ describe('maps communications', () => {
     ['BBA', '080872301869', { type: 'unknown', value: '080872301869' }],
     [null, 'RF18539007547034', { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' }],
     ['ISO', 'RF19539007547034', { type: 'unknown', value: 'RF19539007547034' }],
+    // ISO 11649's print form, in groups of 4
+    [
+      'ISO',
+      'RF18 5390 0754 7034',
+      { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' },
+    ],
+    [null, 'rf18539007547034', { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' }],
+    ['ISO', 'RF19 5390 0754 7034', { type: 'unknown', value: 'RF19 5390 0754 7034' }],
     ['KID', '1234567890', { type: 'structured', scheme: 'KID', reference: '1234567890' }],
     [null, 'INVOICE 12', { type: 'unknown', value: 'INVOICE 12' }],
   ])('with the issuer %s and the reference %s', (issuer, reference, expected) => {
