@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, it } from 'vitest'
-import { parse } from '.'
+import { parse, stringify } from '.'
 
 // Writes a record based on the 1-based positions from the specification. This is intentionally
 // independent from the offsets used in the parser.
@@ -32,14 +32,49 @@ let date = fc
   })
 
 // Amounts are 12 positions + 3 decimals
-let amount = fc.integer({ min: -(10 ** 15 - 1), max: 10 ** 15 - 1 }).map((thousandths) => ({
-  sign: thousandths < 0 ? '1' : '0',
-  zone: `${Math.abs(thousandths)}`.padStart(15, '0'),
-  value: thousandths,
-}))
+function toAmount(thousandths: number) {
+  return {
+    sign: thousandths < 0 ? '1' : '0',
+    zone: `${Math.abs(thousandths)}`.padStart(15, '0'),
+    value: thousandths,
+  }
+}
+let amount = fc.integer({ min: -(10 ** 15 - 1), max: 10 ** 15 - 1 }).map(toAmount)
+
+// Account number and currency code, the layout depends on the account structure
+let account = fc.oneof(
+  fc
+    .record({
+      number: digits(12),
+      qualification_code: digits(1),
+      country: fc.constantFrom('BE', ''),
+      extension_zone: text(15),
+    })
+    .map((value) => ({
+      type: 0,
+      zone: `${value.number} EUR${value.qualification_code}${value.country.padEnd(2)}   ${value.extension_zone.padEnd(15)}`,
+      value: { ...value, currency: 'EUR' },
+    })),
+  fc
+    .tuple(fc.constantFrom(1, 2, 3), fc.stringMatching(/^[A-Z0-9]{1,31}$/))
+    .map(([type, number]) => ({
+      type,
+      zone: `${number.padEnd(34)}USD`,
+      value: { number, currency: 'USD' },
+    }))
+)
 
 let transaction = fc.record({
-  amount,
+  entry_date: date,
+  code: digits(2 + 2 + 3),
+  sequence_number: digits(3),
+  globalisation_code: digits(1),
+  bic: text(11),
+  r_transaction_type: fc.constantFrom('', '1', '2', '3', '4', '5'),
+  r_reason: text(4),
+  category_purpose: text(4),
+  purpose: text(4),
+  amount: fc.integer({ min: -(10 ** 14), max: 10 ** 14 }).map(toAmount),
   date,
   reference: text(21),
   communication: text(53 + 53 + 43),
@@ -65,11 +100,23 @@ let movement = fc.record({
 let statement = fc
   .record({
     date,
+    bank: digits(3),
+    duplicate: fc.boolean(),
+    file_reference: text(10),
+    addressee: text(26),
+    bic: text(11),
+    identification_number: digits(11),
+    external_application_code: digits(5),
+    transaction_reference: text(16),
+    related_reference: text(16),
+    account,
     name: text(26),
-    number: digits(12),
-    sequence: digits(3),
-    old: amount,
-    new: amount,
+    description: text(35),
+    coda_sequence: digits(3),
+    old: fc.record({ amount, date, sequence: digits(3) }),
+    // An empty file doesn't have a new balance
+    new: fc.option(fc.record({ amount, date, sequence: digits(3) })),
+    // The sum of all amounts has to fit in the trailer record
     movements: fc.array(movement, { maxLength: 4 }),
     messages: fc.array(text(80 * 3), { maxLength: 3 }),
   })
@@ -79,24 +126,29 @@ let statement = fc
         1: '0',
         2: '0000',
         6: input.date.zone,
-        12: '000',
+        12: input.bank,
         15: '05',
-        35: input.name.padEnd(26),
-        72: '0'.repeat(11),
-        84: '00000',
+        17: input.duplicate ? 'D' : ' ',
+        25: input.file_reference.padEnd(10),
+        35: input.addressee.padEnd(26),
+        61: input.bic.padEnd(11),
+        72: input.identification_number,
+        84: input.external_application_code,
+        89: input.transaction_reference.padEnd(16),
+        105: input.related_reference.padEnd(16),
         128: '2',
       }),
       record({
         1: '1',
-        2: '0',
-        3: input.sequence,
-        6: input.number,
-        19: 'EUR',
-        43: input.old.sign,
-        44: input.old.zone,
-        59: input.date.zone,
+        2: `${input.account.type}`,
+        3: input.old.sequence,
+        6: input.account.zone,
+        43: input.old.amount.sign,
+        44: input.old.amount.zone,
+        59: input.old.date.zone,
         65: input.name.padEnd(26),
-        126: input.sequence,
+        91: input.description.padEnd(35),
+        126: input.coda_sequence,
       }),
     ]
 
@@ -107,7 +159,16 @@ let statement = fc
       // Writes all records of a single transaction, and returns what we expect to parse
       function write(type: string, input: (typeof movement)['transaction'], details: unknown[]) {
         let id = { 1: '2', 3: sequence, 7: `${detail++}`.padStart(4, '0') }
-        let part2 = input.communication.length > 53 || input.customer_reference !== ''
+        let part2 =
+          input.communication.length > 53 ||
+          [
+            input.customer_reference,
+            input.bic,
+            input.r_transaction_type,
+            input.r_reason,
+            input.category_purpose,
+            input.purpose,
+          ].some((value) => value !== '')
         let part3 =
           input.communication.length > 106 ||
           Object.values(input.counterparty).some((value) => value !== '')
@@ -121,12 +182,12 @@ let statement = fc
             32: input.amount.sign,
             33: input.amount.zone,
             48: input.date.zone,
-            54: `${type}0150000`,
+            54: `${type}${input.code}`,
             62: '0',
             63: input.communication.slice(0, 53).padEnd(53),
-            116: input.date.zone,
-            122: '000',
-            125: '0',
+            116: input.entry_date.zone,
+            122: input.sequence_number,
+            125: input.globalisation_code,
             126: part2 || part3 ? '1' : '0',
             128: part2 || part3 ? '0' : link,
           })
@@ -138,6 +199,11 @@ let statement = fc
               2: '2',
               11: input.communication.slice(53, 106).padEnd(53),
               64: input.customer_reference.padEnd(35),
+              99: input.bic.padEnd(11),
+              113: input.r_transaction_type.padEnd(1),
+              114: input.r_reason.padEnd(4),
+              118: input.category_purpose.padEnd(4),
+              122: input.purpose.padEnd(4),
               126: part3 ? '1' : '0',
               128: part3 ? '0' : link,
             })
@@ -157,7 +223,8 @@ let statement = fc
           )
         }
 
-        for (let information of input.information) {
+        for (let [i, information] of input.information.entries()) {
+          let link = i + 1 < input.information.length ? '1' : '0'
           let id = { 1: '3', 3: sequence, 7: `${detail++}`.padStart(4, '0') }
           let zones = [information.slice(0, 73), information.slice(73, 178), information.slice(178)]
 
@@ -166,11 +233,11 @@ let statement = fc
               ...id,
               2: '1',
               11: input.reference.padEnd(21),
-              32: `${type}0150000`,
+              32: `${type}${input.code}`,
               40: '0',
               41: zones[0].padEnd(73),
               126: zones[1] ? '1' : '0',
-              128: '0',
+              128: zones[1] ? '0' : link,
             })
           )
           if (zones[1]) {
@@ -180,12 +247,12 @@ let statement = fc
                 2: '2',
                 11: zones[1].padEnd(105),
                 126: zones[2] ? '1' : '0',
-                128: '0',
+                128: zones[2] ? '0' : link,
               })
             )
           }
           if (zones[2]) {
-            lines.push(record({ ...id, 2: '3', 11: zones[2].padEnd(90), 126: '0', 128: '0' }))
+            lines.push(record({ ...id, 2: '3', 11: zones[2].padEnd(90), 126: '0', 128: link }))
           }
         }
 
@@ -193,6 +260,20 @@ let statement = fc
           sequence,
           amount: input.amount.value,
           value_date: input.date.value,
+          entry_date: input.entry_date.value,
+          transaction_code: {
+            type,
+            family: input.code.slice(0, 2),
+            transaction: input.code.slice(2, 4),
+            category: input.code.slice(4),
+          },
+          sequence_number: input.sequence_number,
+          globalisation_code: input.globalisation_code,
+          bic: input.bic,
+          r_transaction_type: input.r_transaction_type,
+          r_reason: input.r_reason,
+          category_purpose: input.category_purpose,
+          purpose: input.purpose,
           reference_number: input.reference,
           communication: { type: 'unstructured', value: input.communication },
           customer_reference: input.customer_reference,
@@ -218,18 +299,19 @@ let statement = fc
       return expected
     })
 
-    lines.push(
-      record({
-        1: '8',
-        2: input.sequence,
-        5: input.number,
-        18: 'EUR',
-        42: input.new.sign,
-        43: input.new.zone,
-        58: input.date.zone,
-        128: input.messages.length > 0 ? '1' : '0',
-      })
-    )
+    if (input.new !== null) {
+      lines.push(
+        record({
+          1: '8',
+          2: input.new.sequence,
+          5: input.account.zone,
+          42: input.new.amount.sign,
+          43: input.new.amount.zone,
+          58: input.new.date.zone,
+          128: input.messages.length > 0 ? '1' : '0',
+        })
+      )
+    }
 
     input.messages.forEach((message, i) => {
       let zones = message.match(/.{1,80}/g) ?? ['']
@@ -247,15 +329,55 @@ let statement = fc
       })
     })
 
-    lines.push(record({ 1: '9', 17: '000000', 23: '0'.repeat(15), 38: '0'.repeat(15), 128: '2' }))
+    let total = (sign: string) =>
+      input.movements
+        .filter(({ transaction }) => transaction.amount.sign === sign)
+        .reduce((total, { transaction }) => total + Math.abs(transaction.amount.value), 0)
+    lines.push(
+      record({
+        1: '9',
+        17: `${lines.filter((line) => /^[1238]/.test(line)).length}`.padStart(6, '0'),
+        23: `${total('1')}`.padStart(15, '0'),
+        38: `${total('0')}`.padStart(15, '0'),
+        128: '2',
+      })
+    )
 
     return {
       lines,
       expected: {
-        header: { date: input.date.value, account: { name: input.name } },
+        header: {
+          date: input.date.value,
+          bank_identification_number: input.bank,
+          duplicate: input.duplicate,
+          file_reference: input.file_reference,
+          account: {
+            name: input.addressee,
+            bic: input.bic,
+            identification_number: input.identification_number,
+          },
+          external_application_code: input.external_application_code,
+          transaction_reference: input.transaction_reference,
+          related_reference: input.related_reference,
+        },
+        account: {
+          type: input.account.type,
+          name: input.name,
+          description: input.description,
+          ...input.account.value,
+        },
         balance: {
-          old: { balance: input.old.value, sequence_number: input.sequence },
-          new: { balance: input.new.value, sequence_number: input.sequence },
+          old: {
+            balance: input.old.amount.value,
+            date: input.old.date.value,
+            sequence_number: input.old.sequence,
+            coda_sequence_number: input.coda_sequence,
+          },
+          new: input.new && {
+            balance: input.new.amount.value,
+            date: input.new.date.value,
+            sequence_number: input.new.sequence,
+          },
         },
         movements: expectedMovements,
         free_communications: input.messages.map((text) => ({ text })),
@@ -352,3 +474,187 @@ it('should parse every type of structured communication, even when its zones are
     { numRuns: 1_000 }
   )
 })
+
+it('should stringify to the exact same records', async () => {
+  await fc.assert(
+    fc.property(fc.array(statement, { minLength: 1, maxLength: 3 }), (statements) => {
+      let contents = statements
+        .map(({ lines }, i) => {
+          // 1 = another file is following, 2 = last file
+          let last = i === statements.length - 1
+          return lines.join('\n').slice(0, -1) + (last ? '2' : '1') + '\n'
+        })
+        .join('')
+
+      expect(stringify(parse(contents))).toBe(contents)
+    })
+  )
+})
+
+let time = fc
+  .tuple(fc.nat({ max: 23 }), fc.nat({ max: 59 }))
+  .map((parts) => parts.map((part) => `${part}`.padStart(2, '0')).join(''))
+
+let zones = {
+  // Alphanumeric
+  A: (length: number) => text(length).map((value) => value.padEnd(length)),
+  // Blank
+  B: (length: number) => fc.constant(' '.repeat(length)),
+  // Numeric
+  N: (length: number) => digits(length),
+  // Date (DDMMYY, DDMMYYYY or DDMMYYHHMM)
+  D: (length: number) =>
+    fc.tuple(date, time).map(([{ zone, value }, time]) => {
+      if (length === 8) return zone.slice(0, 4) + value.getUTCFullYear()
+      return length === 10 ? zone + time : zone
+    }),
+  // Signed amount (12 + 3), followed by the sign
+  S: () => amount.map(({ zone, sign }) => zone + sign),
+  // One of 1 or 2
+  O: () => fc.constantFrom('1', '2'),
+  // Lines of 35 characters
+  L: (count: number) =>
+    fc
+      .array(
+        text(35).filter((line) => line !== ''),
+        { maxLength: count }
+      )
+      .map((lines) =>
+        lines
+          .map((line) => line.padEnd(35))
+          .join('')
+          .padEnd(count * 35)
+      ),
+}
+
+// The layout of every structured communication, copied from the specification
+let layouts = {
+  // Types that don't exist (yet)
+  '099': 'A100',
+  '199': 'A100',
+
+  '001': 'A70 A35 A35 A35',
+  '002': 'L4',
+  '004': 'L4',
+  '005': 'L4',
+  '006': 'A30 A3 S16 N3',
+  '007': 'N7 N6 N15',
+  '008': 'A70 A35',
+  '009': 'A70 A35',
+  '010': 'A13 A15 A13 A2 A15 A1 N12 A3 N4 A3 N12 N12 A40 A13 A8 N8 A30 D8 A24 N15',
+  '011': 'A13 A15 A13 A2 A15 N12 A40 A3 N14 O1 N15 A24 A6 D6 N12 A3 N15',
+  '100': 'A25',
+  '101': 'N12',
+  '102': 'N12',
+  '103': 'N12',
+  '105': 'N15 N15 N12 A3 A12 A2 N15',
+  '106': 'N15 N15 N12 O1 N15',
+  '108': 'N15 N15 N12 D6 D6',
+  '111': 'N1 A6 N3 N6 D6 N6 D6 N1 A16 A10',
+  '113': 'A16 N1 N6 N6 D10 N1 A16 A10 N15 N12 A3 N5 N2 N5',
+  '114': 'N1 A6 N3 N6 D10 N1 A16 A10 A16',
+  '115': 'A16 N1 N6 N6 D10 D6 N6 N15 A1 A16 A10 A12',
+  '121': 'N15 D6 D6 D6 N11 A3 B3 A13 N12',
+  '122': 'N4 N12 N15 O1 A13 D6',
+  '123': 'D6 D6 N15 N12 N4 O1 A13',
+  '124': 'A20 N1 A12 A15 D6',
+  '125': 'N12 A15 N15 N15 N15 A3 D6 D6 N12 A13',
+  '126': 'A15 N15 N15 D6 D6 N12 N15 A3 N12',
+  '127': 'D6 N1 N1 N1 A35 A35 A62 N1 A4',
+}
+
+it.each(Object.entries(layouts))(
+  'should stringify structured communication %s to the exact same records',
+  async (code, layout) => {
+    let communication = fc
+      .tuple(
+        ...layout
+          .split(' ')
+          .map((zone) => zones[zone[0] as keyof typeof zones](Number(zone.slice(1))))
+      )
+      .map((values) => code + values.join(''))
+
+    await fc.assert(
+      fc.property(communication, (communication) => {
+        let isMovement = code.startsWith('1')
+        let sizes = isMovement ? [53, 53, 43] : [73, 105, 90]
+        let length = communication.trimEnd().length
+        let part = (i: number) => {
+          let start = sizes.slice(0, i).reduce((total, size) => total + size, 0)
+          return communication.slice(start, start + sizes[i]).padEnd(sizes[i])
+        }
+        let needed = [true, length > sizes[0], length > sizes[0] + sizes[1]]
+        let next = (i: number) => (needed[i + 1] ? '1' : '0')
+
+        let movement = {
+          1: '2',
+          2: '1',
+          3: '0001',
+          7: '0000',
+          32: '0',
+          33: '0'.repeat(15),
+          48: '010125',
+          54: '00150000',
+          116: '010125',
+          122: '000',
+          125: '0',
+        }
+        let id = isMovement ? { 1: '2', 3: '0001', 7: '0000' } : { 1: '3', 3: '0001', 7: '0001' }
+
+        let records = isMovement
+          ? [record({ ...movement, 62: '1', 63: part(0), 126: next(0), 128: '0' })]
+          : [
+              record({ ...movement, 62: '0', 126: '0', 128: '1' }),
+              record({
+                ...id,
+                2: '1',
+                32: '00150000',
+                40: '1',
+                41: part(0),
+                126: next(0),
+                128: '0',
+              }),
+            ]
+        if (needed[1]) records.push(record({ ...id, 2: '2', 11: part(1), 126: next(1), 128: '0' }))
+        if (needed[2]) {
+          records.push(
+            record({ ...id, 2: '3', [isMovement ? 83 : 11]: part(2), 126: '0', 128: '0' })
+          )
+        }
+
+        let contents = [
+          record({
+            1: '0',
+            2: '0000',
+            6: '010125',
+            12: '000',
+            15: '05',
+            72: '0'.repeat(11),
+            84: '00000',
+            128: '2',
+          }),
+          record({
+            1: '1',
+            2: '3',
+            3: '000',
+            6: 'BE54805480215856',
+            40: 'EUR',
+            43: '0',
+            44: '0'.repeat(15),
+            59: '010125',
+            126: '000',
+          }),
+          ...records,
+          record({
+            1: '9',
+            17: `${records.length + 1}`.padStart(6, '0'),
+            23: '0'.repeat(30),
+            128: '2',
+          }),
+        ].join('\n')
+
+        expect(stringify(parse(contents))).toBe(`${contents}\n`)
+      })
+    )
+  }
+)

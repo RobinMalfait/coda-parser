@@ -1,6 +1,6 @@
 import * as path from 'path'
 import { it, expect } from 'vitest'
-import { parse } from '.'
+import { parse, stringify, type Movement, type Statement } from '.'
 
 import { readFile } from 'fs/promises'
 
@@ -1016,4 +1016,42 @@ it.each([
     let total = movement.details.reduce((total, detail) => total + detail.amount, 0)
     expect(total).toBe(movement.amount)
   }
+})
+
+it.each([1, 2, 3, 5, 6, 7, 8])('should stringify sample%d.cod without losing data', async (i) => {
+  let contents = await readFile(new URL(`./samples/sample${i}.cod`, import.meta.url), 'utf8')
+  let withoutTrailer = ({ trailer, ...statement }: Statement) => statement
+
+  // Not every sample has a correct trailer, but `stringify` always calculates it
+  expect(parse(stringify(parse(contents))).map(withoutTrailer)).toEqual(
+    parse(contents).map(withoutTrailer)
+  )
+})
+
+it('should calculate the trailer when stringifying', () => {
+  let movement = (sequence: string, sign: string, amount: string) =>
+    `21${sequence}0000${' '.repeat(21)}${sign}${amount.padStart(15, '0')}25121400150000${'0'.padEnd(54)}25121421400 0`
+  let [result] = parse(statement(movement('0001', '1', '9680'), movement('0002', '0', '500')))
+
+  result.movements[0].amount = -10_000
+
+  expect(parse(stringify([result]))[0].trailer).toEqual({
+    number_of_records: 4,
+    debit_amount: 10_000,
+    credit_amount: 500,
+  })
+})
+
+it('should not stringify values that do not fit in the file', () => {
+  let movement = `2100010000${' '.repeat(21)}0${'9680'.padStart(15, '0')}25121400150000${'0'.padEnd(54)}25121421400 0`
+  let stringifyWith = (changes: Partial<Movement>) => () => {
+    let [result] = parse(statement(movement))
+    return stringify([{ ...result, movements: [{ ...result.movements[0], ...changes }] }])
+  }
+
+  expect(stringifyWith({})).not.toThrow()
+  expect(stringifyWith({ amount: 9.68 })).toThrow('whole number')
+  expect(stringifyWith({ amount: 10 ** 15 })).toThrow('at most 15 digits')
+  expect(stringifyWith({ customer_reference: 'x'.repeat(36) })).toThrow('at most 35 characters')
+  expect(stringifyWith({ customer_reference: 'a\nb' })).toThrow('single line')
 })

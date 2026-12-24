@@ -306,7 +306,7 @@ function parseAccount(structure: number, line: string) {
       // 3 AN blank spaces
       // 15 AN extension zone or blank
       return {
-        type: structure,
+        type: 0 as const,
         type_description: 'Belgian account number',
         number: stream.text(12),
         currency: stream.skip(1).text(3),
@@ -320,7 +320,7 @@ function parseAccount(structure: number, line: string) {
       // 34 AN foreign account number
       // 3 AN ISO currency code of the account (optional for counterparty)
       return {
-        type: structure,
+        type: 1 as const,
         type_description: 'Foreign account number',
         number: stream.text(34),
         currency: stream.text(3),
@@ -332,7 +332,7 @@ function parseAccount(structure: number, line: string) {
       // 3 AN extension zone or blank
       // 3 AN ISO currency code of the account (optional for counterparty)
       return {
-        type: structure,
+        type: 2 as const,
         type_description: 'IBAN of the Belgian account number',
         number: stream.text(31),
         currency: stream.skip(3).text(3),
@@ -343,7 +343,7 @@ function parseAccount(structure: number, line: string) {
       // 34 AN IBAN (foreign account number)
       // 3 AN ISO currency code of the account (optional for counterparty)
       return {
-        type: structure,
+        type: 3 as const,
         type_description: 'IBAN of the foreign account number',
         number: stream.text(34),
         currency: stream.text(3),
@@ -1807,6 +1807,576 @@ class StringStream {
   // Date zone, optionally with a time. An unused zone is `null`.
   date(length: number) {
     return parseOptionalDate(this.text(length))
+  }
+}
+
+// The inverse of `parse`. The trailer is always calculated, such that it can't get out of sync with the
+// movements.
+export function stringify(statements: Omit<Statement, 'trailer'>[]) {
+  return statements
+    .map((statement, i) => stringifyStatement(statement, i === statements.length - 1))
+    .join('')
+}
+
+function stringifyStatement(statement: Omit<Statement, 'trailer'>, isLast: boolean) {
+  let { header, account, balance, movements, free_communications: freeCommunications } = statement
+  let accountZone = writeAccount(account)
+
+  // Records 1, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 and 8, these are counted in the trailer record
+  let records = [
+    '1' +
+      writeNumber(account.type, 1) +
+      writeText(balance.old.sequence_number, 3) +
+      accountZone +
+      writeSign(balance.old.balance) +
+      writeNumber(Math.abs(balance.old.balance), 15) +
+      writeDate(balance.old.date, 6) +
+      writeText(account.name, 26) +
+      writeText(account.description, 35) +
+      writeText(balance.old.coda_sequence_number, 3),
+    ...movements.flatMap(stringifyMovement),
+  ]
+
+  if (balance.new !== null) {
+    records.push(
+      '8' +
+        writeText(balance.new.sequence_number, 3) +
+        accountZone +
+        writeSign(balance.new.balance) +
+        writeNumber(Math.abs(balance.new.balance), 15) +
+        writeDate(balance.new.date, 6) +
+        ' '.repeat(64) +
+        (freeCommunications.length > 0 ? '1' : '0')
+    )
+  }
+
+  let debit = 0
+  let credit = 0
+  for (let { amount, detail_sequence } of movements) {
+    // Details without their total are not part of the sum
+    if (detail_sequence !== '0000') continue
+    if (amount < 0) debit -= amount
+    else credit += amount
+  }
+
+  return [
+    '00000' +
+      writeDate(header.date, 6) +
+      writeText(header.bank_identification_number, 3) +
+      writeText(header.application_code, 2) +
+      (header.duplicate ? 'D' : ' ') +
+      ' '.repeat(7) +
+      writeText(header.file_reference, 10) +
+      writeText(header.account.name, 26) +
+      writeText(header.account.bic, 11) +
+      writeText(header.account.identification_number, 11) +
+      ' ' +
+      writeText(header.external_application_code, 5) +
+      writeText(header.transaction_reference, 16) +
+      writeText(header.related_reference, 16) +
+      ' '.repeat(7) +
+      writeNumber(header.version, 1),
+    ...records,
+    ...freeCommunications.flatMap(({ sequence, detail_sequence, text }, i) => {
+      let zones = text.match(/.{1,80}/gs) ?? ['']
+      return zones.map((zone, j) => {
+        let isLastRecord = i === freeCommunications.length - 1 && j === zones.length - 1
+        return (
+          '4 ' +
+          writeText(sequence, 4) +
+          writeNumber(Number(detail_sequence) + j, 4) +
+          ' '.repeat(22) +
+          writeText(zone, 80) +
+          ' '.repeat(15) +
+          (isLastRecord ? '0' : '1')
+        )
+      })
+    }),
+    '9' +
+      ' '.repeat(15) +
+      writeNumber(records.length, 6) +
+      writeNumber(debit, 15) +
+      writeNumber(credit, 15) +
+      ' '.repeat(75) +
+      (isLast ? '2' : '1'),
+  ]
+    .map((record) => `${record}\n`)
+    .join('')
+}
+
+function stringifyMovement(movement: Movement): string[] {
+  let { transaction_code: code, counterparty, information } = movement
+  let id = writeText(movement.sequence, 4) + writeText(movement.detail_sequence, 4)
+
+  let communication = writeText(stringifyCommunication(movement.communication), 53 + 53 + 43)
+  let communicationLength = communication.trimEnd().length
+
+  let part2 =
+    writeText(movement.customer_reference, 35) +
+    writeText(movement.bic, 11) +
+    ' '.repeat(3) +
+    writeText(movement.r_transaction_type, 1) +
+    writeText(movement.r_reason, 4) +
+    writeText(movement.category_purpose, 4) +
+    writeText(movement.purpose, 4)
+  let part3 =
+    writeText(counterparty.account.number, 34) +
+    writeText(counterparty.account.currency, 3) +
+    writeText(counterparty.name, 35)
+
+  let parts = [
+    '21' +
+      id +
+      writeText(movement.reference_number, 21) +
+      writeSign(movement.amount) +
+      writeNumber(Math.abs(movement.amount), 15) +
+      writeDate(movement.value_date, 6) +
+      writeTransactionCode(code) +
+      (movement.communication.type === 'unstructured' ? '0' : '1') +
+      communication.slice(0, 53) +
+      writeDate(movement.entry_date, 6) +
+      writeText(movement.sequence_number, 3) +
+      writeText(movement.globalisation_code, 1),
+  ]
+  if (communicationLength > 53 || part2.trim() !== '') {
+    parts.push('22' + id + communication.slice(53, 106) + part2)
+  }
+  if (communicationLength > 106 || part3.trim() !== '') {
+    parts.push('23' + id + part3 + communication.slice(106))
+  }
+
+  return [
+    ...linkParts(parts, information.length > 0),
+    ...information.flatMap((item, i) => stringifyInformation(item, i < information.length - 1)),
+    ...movement.details.flatMap(stringifyMovement),
+  ]
+}
+
+function stringifyInformation(information: Information, hasNext: boolean) {
+  let id = writeText(information.sequence, 4) + writeText(information.detail_sequence, 4)
+  let communication = writeText(stringifyCommunication(information.communication), 73 + 105 + 90)
+  let communicationLength = communication.trimEnd().length
+
+  let parts = [
+    '31' +
+      id +
+      writeText(information.reference_number, 21) +
+      writeTransactionCode(information.transaction_code) +
+      (information.communication.type === 'unstructured' ? '0' : '1') +
+      communication.slice(0, 73),
+  ]
+  if (communicationLength > 73) parts.push('32' + id + communication.slice(73, 178))
+  if (communicationLength > 178) parts.push('33' + id + communication.slice(178))
+
+  return linkParts(parts, hasNext)
+}
+
+// Completes the parts of a movement or information record with:
+//
+// - Next code: whether another part of the same record is following
+// - Link code: whether an information record is following, only set on the last part
+function linkParts(parts: string[], hasInformation: boolean) {
+  return parts.map((part, i) => {
+    let isLast = i === parts.length - 1
+    return part.padEnd(125) + (isLast ? '0 ' : '1 ') + (isLast && hasInformation ? '1' : '0')
+  })
+}
+
+function stringifyCommunication(communication: Communication): string {
+  if (communication.type === 'unstructured') return communication.value
+  if (communication.type === 'unknown') return communication.code + communication.value
+
+  let code = writeNumber(communication.code, 3)
+  switch (communication.code) {
+    case 1: {
+      return (
+        code +
+        writeText(communication.name, 70) +
+        writeText(communication.address, 35) +
+        writeText(communication.locality, 35) +
+        writeText(communication.identification_code, 35)
+      )
+    }
+
+    case 2:
+    case 4:
+    case 5: {
+      let lines = communication.value.split('\n')
+      return code + lines.map((line) => writeText(line, 35)).join('')
+    }
+
+    case 6: {
+      return (
+        code +
+        writeText(communication.description, 30) +
+        writeText(communication.currency, 3) +
+        writeNumber(Math.abs(communication.amount), 15) +
+        writeSign(communication.amount) +
+        writeNumber(communication.category, 3)
+      )
+    }
+
+    case 7: {
+      return (
+        code +
+        writeNumber(communication.number, 7) +
+        writeNumber(communication.denomination, 6) +
+        writeNumber(communication.total, 15)
+      )
+    }
+
+    case 8:
+    case 9: {
+      return (
+        code + writeText(communication.name, 70) + writeText(communication.identification_code, 35)
+      )
+    }
+
+    case 10: {
+      return (
+        code +
+        writeText(communication.order_number, 13) +
+        writeText(communication.bank_reference_number, 15) +
+        writeText(communication.customer_reference_number, 13) +
+        writeText(communication.securities_code_type, 2) +
+        writeText(communication.securities_code_value, 15) +
+        writeText(communication.method, 1) +
+        writeNumber(communication.number, 8, 4) +
+        writeText(communication.currency, 3) +
+        writeNumber(communication.number_per_transaction_unit, 4) +
+        writeText(communication.quotation_currency, 3) +
+        writeNumber(communication.stock_exchange_rate, 8, 4) +
+        writeNumber(communication.exchange_rate, 4, 8) +
+        writeText(communication.name, 40) +
+        writeText(communication.bordereau_number, 13) +
+        writeText(communication.coupon_number, 8) +
+        writeText(communication.coupon_payment_date, 8) +
+        writeText(communication.country_stock_exchange_market, 30) +
+        writeDate(communication.purchase_sale_date, 8) +
+        writeText(communication.nature, 24) +
+        writeNumber(communication.nominal_value, 15)
+      )
+    }
+
+    case 11: {
+      let { amount_type: amountType } = communication
+      let type = Object.keys(COUPON_TYPES).find((type) => COUPON_TYPES[type] === amountType)
+      return (
+        code +
+        writeText(communication.order_number, 13) +
+        writeText(communication.bank_reference_number, 15) +
+        writeText(communication.customer_reference_number, 13) +
+        writeText(communication.securities_code_type, 2) +
+        writeText(communication.securities_code_value, 15) +
+        writeNumber(communication.number, 8, 4) +
+        writeText(communication.name, 40) +
+        writeText(communication.currency, 3) +
+        writeNumber(communication.coupon_amount, 8, 6) +
+        (type ?? '0') +
+        writeNumber(communication.foreign_tax_rate, 15) +
+        writeText(communication.nature, 24) +
+        writeText(communication.coupon_number, 6) +
+        writeDate(communication.date, 6) +
+        writeNumber(communication.exchange_rate, 4, 8) +
+        writeText(communication.currency_payment, 3) +
+        writeNumber(communication.nominal_value, 15)
+      )
+    }
+
+    case 100: {
+      return code + writeText(communication.value, 25)
+    }
+
+    case 101:
+    case 102:
+    case 103: {
+      return code + writeText(communication.value, 12)
+    }
+
+    case 105: {
+      return (
+        code +
+        writeNumber(communication.gross_amount_currency_account, 15) +
+        writeNumber(communication.gross_amount_original_currency, 15) +
+        writeNumber(communication.rate, 4, 8) +
+        writeText(communication.currency, 3) +
+        writeText(communication.structured_format_communication, 12) +
+        writeText(communication.country_code_principal, 2) +
+        writeNumber(communication.equivalent_eur, 15)
+      )
+    }
+
+    case 106: {
+      return (
+        code +
+        writeNumber(communication.equivalent_currency_account, 15) +
+        writeNumber(communication.amount, 15) +
+        writeNumber(communication.percent, 4, 8) +
+        (communication.minimum ? '1' : '2') +
+        writeNumber(communication.equivalent_eur, 15)
+      )
+    }
+
+    case 108: {
+      return (
+        code +
+        writeNumber(communication.equivalent_currency_account, 15) +
+        writeNumber(communication.interest_rates_calculation_basis, 15) +
+        writeNumber(communication.interest, 4, 8) +
+        writeDate(communication.period.from, 6) +
+        writeDate(communication.period.to, 6)
+      )
+    }
+
+    case 111: {
+      return (
+        code +
+        writeNumber(communication.card_scheme, 1) +
+        writeText(communication.pos_number, 6) +
+        writeText(communication.period_number, 3) +
+        writeText(communication.first_transaction.sequence_number, 6) +
+        writeDate(communication.first_transaction.date, 6) +
+        writeText(communication.last_transaction.sequence_number, 6) +
+        writeDate(communication.last_transaction.date, 6) +
+        writeNumber(communication.transaction_type, 1) +
+        writeText(communication.identification_terminal.name, 16) +
+        writeText(communication.identification_terminal.locality, 10)
+      )
+    }
+
+    case 113: {
+      return (
+        code +
+        writeText(communication.masked_pan, 16) +
+        writeNumber(communication.card_scheme, 1) +
+        writeNumber(communication.terminal_number, 6) +
+        writeNumber(communication.sequence_number, 6) +
+        writeDate(communication.date, 10) +
+        writeNumber(communication.transaction_type, 1) +
+        writeText(communication.identification_terminal.name, 16) +
+        writeText(communication.identification_terminal.city, 10) +
+        writeNumber(communication.original_amount, 15) +
+        writeNumber(communication.rate, 4, 8) +
+        writeText(communication.currency, 3) +
+        writeNumber(communication.volume, 3, 2) +
+        writeNumber(communication.product_code, 2) +
+        writeNumber(communication.unit_price, 5)
+      )
+    }
+
+    case 114: {
+      return (
+        code +
+        writeNumber(communication.card_scheme, 1) +
+        writeText(communication.pos_number, 6) +
+        writeNumber(communication.period_number, 3) +
+        writeNumber(communication.sequence_number, 6) +
+        writeDate(communication.date, 10) +
+        writeNumber(communication.transaction_type, 1) +
+        writeText(communication.identification_terminal.name, 16) +
+        writeText(communication.identification_terminal.city, 10) +
+        writeText(communication.reference, 16)
+      )
+    }
+
+    case 115: {
+      return (
+        code +
+        writeText(communication.masked_pan, 16) +
+        writeNumber(communication.card_scheme, 1) +
+        writeNumber(communication.terminal_number, 6) +
+        writeNumber(communication.sequence_number, 6) +
+        writeDate(communication.payment_day, 10) +
+        writeDate(communication.validation_date, 6) +
+        writeNumber(communication.sequence_number_validation, 6) +
+        writeNumber(communication.original_amount_customer, 15) +
+        writeText(communication.conformity_code, 1) +
+        writeText(communication.identification_terminal.name, 16) +
+        writeText(communication.identification_terminal.locality, 10) +
+        writeText(communication.message, 12)
+      )
+    }
+
+    case 121: {
+      return (
+        code +
+        writeNumber(communication.amount, 15) +
+        writeDate(communication.maturity_date, 6) +
+        writeDate(communication.conventional_maturity_date, 6) +
+        writeDate(communication.issue_date, 6) +
+        writeText(communication.company_number, 11) +
+        writeText(communication.currency, 3) +
+        ' '.repeat(3) +
+        writeText(communication.number, 13) +
+        writeNumber(communication.exchange_rate, 4, 8)
+      )
+    }
+
+    case 122: {
+      return (
+        code +
+        writeNumber(communication.number_of_days, 4) +
+        writeNumber(communication.interest_rate, 4, 8) +
+        writeNumber(communication.basic_amount, 15) +
+        (communication.minimum_rate ? '1' : '2') +
+        writeText(communication.number, 13) +
+        writeDate(communication.maturity_date, 6)
+      )
+    }
+
+    case 123: {
+      return (
+        code +
+        writeDate(communication.starting_date, 6) +
+        writeDate(communication.maturity_date, 6) +
+        writeNumber(communication.basic_amount, 15) +
+        writeNumber(communication.percentage, 4, 8) +
+        writeNumber(communication.term_in_days, 4) +
+        (communication.minimum_rate ? '1' : '2') +
+        writeText(communication.guarantee_number, 13)
+      )
+    }
+
+    case 124: {
+      return (
+        code +
+        writeText(communication.masked_pan, 20) +
+        writeNumber(communication.issuing_institution, 1) +
+        writeText(communication.invoice_number, 12) +
+        writeText(communication.identification_number, 15) +
+        writeDate(communication.date, 6)
+      )
+    }
+
+    case 125: {
+      return (
+        code +
+        writeText(communication.account_number, 12) +
+        writeText(communication.extension_zone_account_number, 15) +
+        writeNumber(communication.old_balance, 15) +
+        writeNumber(communication.new_balance, 15) +
+        writeNumber(communication.amount, 15) +
+        writeText(communication.currency, 3) +
+        writeDate(communication.start_date, 6) +
+        writeDate(communication.end_date, 6) +
+        writeNumber(communication.nominal_interest_rate, 4, 8) +
+        writeText(communication.reference, 13)
+      )
+    }
+
+    case 126: {
+      return (
+        code +
+        writeText(communication.deposit_number, 15) +
+        writeNumber(communication.deposit_amount, 15) +
+        writeNumber(communication.equivalent_currency_account, 15) +
+        writeDate(communication.start_date, 6) +
+        writeDate(communication.end_date, 6) +
+        writeNumber(communication.interest_rate, 4, 8) +
+        writeNumber(communication.amount_of_interest, 15) +
+        writeText(communication.currency, 3) +
+        writeNumber(communication.rate, 4, 8)
+      )
+    }
+
+    case 127: {
+      return (
+        code +
+        writeDate(communication.settlement_date, 6) +
+        writeNumber(communication.type_direct_debit, 1) +
+        writeNumber(communication.direct_debit_scheme, 1) +
+        writeNumber(communication.paid_or_reason_for_refused_payment, 1) +
+        writeText(communication.creditor_identification_code, 35) +
+        writeText(communication.mandate_reference, 35) +
+        writeText(communication.communication, 62) +
+        writeNumber(communication.type_of_r_transaction, 1) +
+        writeText(communication.reason, 4)
+      )
+    }
+
+    default: {
+      communication satisfies never
+      throw new Error(`Unknown communication: ${JSON.stringify(communication)}`)
+    }
+  }
+}
+
+function writeAccount(account: Statement['account']) {
+  // Only a Belgian account number (structure 0) has a different layout
+  if (account.type === 0) {
+    return (
+      writeText(account.number, 12) +
+      ' ' +
+      writeText(account.currency, 3) +
+      writeText(account.qualification_code, 1) +
+      writeText(account.country, 2) +
+      ' '.repeat(3) +
+      writeText(account.extension_zone, 15)
+    )
+  }
+
+  return writeText(account.number, 34) + writeText(account.currency, 3)
+}
+
+function writeTransactionCode(code: Movement['transaction_code']) {
+  return (
+    writeText(code.type, 1) +
+    writeText(code.family, 2) +
+    writeText(code.transaction, 2) +
+    writeText(code.category, 3)
+  )
+}
+
+// Every zone has a fixed length. A value that doesn't fit would move or cut off all other zones in the
+// record, therefore the functions below throw instead.
+
+function writeText(value: string, length: number) {
+  if (value.length > length) {
+    throw new Error(`Expected at most ${length} characters, got ${value.length}: "${value}"`)
+  }
+  if (/[\r\n]/.test(value)) {
+    throw new Error(`Expected a single line, got: ${JSON.stringify(value)}`)
+  }
+  return value.padEnd(length)
+}
+
+function writeNumber(value: number, integers: number, decimals = 0) {
+  let length = integers + decimals
+
+  // Without decimals the value must already be a whole number, e.g. an amount of `9.68` instead of
+  // `9680` is a mistake.
+  let digits = decimals === 0 ? value : Math.round(value * 10 ** decimals)
+  if (!Number.isInteger(digits) || digits < 0 || digits >= 10 ** length) {
+    throw new Error(
+      `Expected a positive ${decimals === 0 ? 'whole ' : ''}number with at most ${integers} digits, got: ${value}`
+    )
+  }
+  return `${digits}`.padStart(length, '0')
+}
+
+function writeSign(amount: number) {
+  return amount < 0 ? '1' : '0'
+}
+
+// The inverse of `parseDate`
+function writeDate(date: Date | null, length: 6 | 8 | 10) {
+  if (date === null) return '0'.repeat(length)
+
+  let [year, month, day, hour, minute] = date.toISOString().split(/[-T:]/)
+  switch (length) {
+    case 6: {
+      return day + month + year.slice(-2)
+    }
+    case 8: {
+      return day + month + year
+    }
+    case 10: {
+      return day + month + year.slice(-2) + hour + minute
+    }
+    default: {
+      length satisfies never
+      throw new Error(`Unknown date length: ${length}`)
+    }
   }
 }
 
