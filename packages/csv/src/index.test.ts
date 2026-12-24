@@ -218,6 +218,18 @@ describe('parse', () => {
           `Expected an ISO 4217 currency code, got "${currency}" in column "Munt" on line 2`
         )
     }
+
+    // The error quotes at most 40 characters of what's in the file
+    expect(() =>
+      parse(`Datum;Bedrag;Munt\n01/02/2026;1;${'Jan Peeters '.repeat(10)}\n`, {
+        ...options,
+        columns,
+      })
+    ).toThrow(
+      new Error(
+        `Expected an ISO 4217 currency code, got "${'Jan Peeters '.repeat(4).slice(0, 40)}…" in column "Munt" on line 2`
+      )
+    )
   })
 
   it('throws when a row has both a credit and a debit, or neither', () => {
@@ -353,6 +365,16 @@ describe('guess', () => {
     expect(parse(csv, options).transactions[0].amount).toBe(1000)
   })
 
+  it('reads the dates and the amount from columns that fill every row, which parse requires', () => {
+    // Both columns named `Datum` are left out, and so are the columns that miss a date or an amount
+    let csv =
+      'Datum;Datum;Valuta;Wanneer;X;Y\n13/01/2026;13/01/2026;;13/01/2026;-1,50;-2,50\n14/01/2026;14/01/2026;14/01/2026;14/01/2026;;-3,50\n'
+    let { options } = guess(csv)
+
+    expect(options.columns).toMatchObject({ booking_date: 'Wanneer', amount: 'Y' })
+    expect(parse(csv, options).transactions.map((row) => row.amount)).toEqual([-2500, -3500])
+  })
+
   it('reads a file with tens of thousands of columns in well under a second', () => {
     // A file of 2 rows, 40,000 columns of text, took 6.5 s
     let text = (value: (i: number) => string) =>
@@ -403,6 +425,10 @@ describe('guess', () => {
     [
       'Datum;Wat\n01/02/2026;koffie\n',
       'Expected a column with amounts in the header on line 1, which has 2 columns',
+    ],
+    [
+      'Datum van de verrichting zoals de bank ze boekte;Valutadatum;Bedrag\n13/01/2026;2026-01-14;1\n',
+      'Expected the columns "Datum van de verrichting zoals de bank z…" and "Valutadatum" to have dates in the same format',
     ],
     // The header is a guess, so a row of payments without one isn't quoted
     [

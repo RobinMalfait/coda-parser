@@ -275,9 +275,12 @@ export function guess(input: string | Uint8Array): Guess {
   }
 
   let free = () => usable.filter((index) => !taken.has(index))
+  // `parse` requires the booking date and a signed amount on every row, so a column that only its
+  // values make one has to have them all
+  let isFull = (index: number) => values[index].length === body.length
 
   if (!found.has('booking_date')) {
-    let index = free().find(isDate)
+    let index = free().find((index) => isDate(index) && isFull(index))
     if (index !== undefined) take('booking_date', index)
   }
 
@@ -327,7 +330,7 @@ export function guess(input: string | Uint8Array): Guess {
       // A signed amount has minuses and cents, unlike a running balance or a number that counts
       // the rows
       let best: { index: number; score: number } | null = null
-      for (let index of amounts) {
+      for (let index of amounts.filter(isFull)) {
         let score =
           (values[index].some((value) => value.startsWith('-')) ? 2 : 0) +
           (values[index].some((value) => value.includes(decimal.mark)) ? 1 : 0)
