@@ -3,7 +3,7 @@
 // Specifications:
 // - Message definitions and schemas: https://www.iso20022.org/iso-20022-message-definitions
 // - Febelfin, the Belgian subset of camt.053.001.02 (version 2.1):
-//   https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/8eed6ba867-1786373983/standard-camt053-statement-v2.1.pdf
+//   https://febelfin.be/en/publications/2023/febelfin-banking-standards-for-online-banking
 //
 // Elements are read by their name, whatever their namespace, because the versions differ in their
 // namespace and some banks leave it out. Where a later version changed an element, both forms are

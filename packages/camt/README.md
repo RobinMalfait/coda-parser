@@ -21,14 +21,39 @@ The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!D
 
 ## Resources
 
-- `resources/camt.053.001.02.xsd` and `resources/camt.053.001.08.xsd`: the ISO 20022 schemas
-- `resources/standard-camt053-statement-v2.1.pdf`: the Febelfin guideline
+Copies in `resources/`, kept where their terms allow it:
+
+- `camt.053.001.02.xsd` and `camt.053.001.08.xsd`: the ISO 20022 schemas
+- `ISO20022_MDRPart2_BankToCustomerCashManagement_2018_2019_v1_0.pdf`: the ISO 20022 Message
+  Definition Report that defines camt.053.001.08
+- `xml-1.0-fifth-edition.html`: [Extensible Markup Language (XML) 1.0 (Fifth Edition)](https://www.w3.org/TR/xml/),
+  © W3C, copied under the [W3C Document License](https://www.w3.org/copyright/document-license/)
+- `xml-names-1.0-third-edition.html`: [Namespaces in XML 1.0 (Third Edition)](https://www.w3.org/TR/xml-names/),
+  under the same license
+
+The ISO 20022 material may be reproduced freely, but these copies aren't the official source. The
+sole source of up-to-date ISO 20022 message standards is <https://www.iso20022.org/>.
+
+Specifications that may not be redistributed, or are too large to keep here:
+
+- [Febelfin standards for online banking](https://febelfin.be/en/publications/2023/febelfin-banking-standards-for-online-banking):
+  "XML message for statements (CAMT053) - version 2.1", the Belgian subset of camt.053.001.02.
+  Febelfin doesn't allow copies without its written consent.
+- [ISO 20022 message archive](https://www.iso20022.org/catalogue-messages/iso-20022-messages-archive):
+  the Message Definition Report of Payments Maintenance 2009, which defines camt.053.001.02
+- [ISO 20022 external code sets](https://www.iso20022.org/catalogue/additional-content-messages/external-code-sets):
+  the Bank Transaction Codes in `BkTxCd/Domn` and the other external codes
+- [DFÜ-Abkommen Anlage 3](https://www.ebics.de/de/datenformate): the German rules for camt.053.001.08,
+  in chapter 7, © Die Deutsche Kreditwirtschaft
+- [Swiss Payment Standards, camt.052/053/054](https://www.six-group.com/dam/download/banking-services/standardization/sps/ig-cash-management-sps-2026-en.pdf),
+  © SIX
+- [Dutch implementation guide for camt.053](https://www.betaalvereniging.nl/en/knowledge-base/standards-in-payments/sepa-implementation-guidelines),
+  © Betaalvereniging Nederland
+
+Test data:
+
 - `src/samples/genkgo/`: the camt.053 samples of [genkgo/camt](https://github.com/genkgo/camt)
   (MIT), with what that parser reads from them
 - `src/samples/febelfin.xml`: the examples of the Febelfin guideline as one statement
-- `resources/xml-1.0-fifth-edition.html`: [Extensible Markup Language (XML) 1.0 (Fifth Edition)](https://www.w3.org/TR/xml/),
-  © W3C, copied under the [W3C Document License](https://www.w3.org/copyright/document-license/)
-- `resources/xml-names-1.0-third-edition.html`: [Namespaces in XML 1.0 (Third Edition)](https://www.w3.org/TR/xml-names/),
-  under the same license
 - `src/samples/w3c.json`: the cases of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/)
   ([xmlts20130923.tar.gz](https://www.w3.org/XML/Test/xmlts20130923.tar.gz)) that `scripts/w3c.ts` picks
