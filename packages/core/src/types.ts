@@ -6,6 +6,10 @@ export type Statement<Source = unknown, TransactionSource = unknown> = {
   account: Account
   /** CODA's sequence number, CAMT's `LglSeqNb`, MT940's `:28C:` */
   sequence: string | null
+  /**
+   * The day the bank created the statement, `'YYYY-MM-DD'` as the file writes it: CODA's creation
+   * date, the date of CAMT's `CreDtTm`. Only CAMT has the time, which stays in `source`.
+   */
   created_at: string | null
   opening_balance: Balance | null
   closing_balance: Balance | null
@@ -53,7 +57,9 @@ export type Transaction<Source = unknown> = {
   /** Whole number in thousandths, e.g.: `-9680` is -9.680. Negative amounts are debits. */
   amount: number
   currency: string
-  status: 'booked' | 'pending'
+  // Only booked entries, which add up from the opening balance to the closing balance. A parser
+  // keeps pending ones in its own `source`, so they can't end up in someone's books by accident.
+  status: 'booked'
   /** `'YYYY-MM-DD'` */
   booking_date: string | null
   /** `'YYYY-MM-DD'` */
@@ -64,7 +70,7 @@ export type Transaction<Source = unknown> = {
   creditor_id: string | null
   code: {
     iso: { domain: string; family: string; subfamily: string } | null
-    /** E.g. CODA's 8-digit transaction code */
+    /** E.g. CODA's 7-digit transaction code, without its type */
     proprietary: { issuer: string | null; code: string } | null
   }
   purpose: string | null
@@ -73,7 +79,10 @@ export type Transaction<Source = unknown> = {
     type: 'reject' | 'return' | 'refund' | 'reversal' | 'cancellation'
     reason: string | null
   } | null
-  /** The amount in the currency it was sent in, when that's another currency than the account's */
+  /**
+   * The amount in the currency it was sent in, when that's another currency than the account's.
+   * Its sign is the sign of `amount`.
+   */
   instructed_amount: { amount: number; currency: string; rate: number | null } | null
   counterparty: Party
   communication: Communication | null

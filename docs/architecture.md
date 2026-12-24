@@ -60,6 +60,11 @@ in every format, named after its ISO 20022 concept in snake_case, and is `null` 
 doesn't carry it. A field joins the shared types once two formats carry it. Everything else stays
 reachable through `source`, the parser's own typed record, so nothing a parser reads is lost.
 
+The shared transactions are the booked ones, which add up from the opening balance to the closing
+balance, so an app can book them as they are. Pending entries stay in `source`. A value that has a
+written form and an electronic one, such as an IBAN or an ISO 11649 creditor reference, is in the
+electronic one: `BE68539007547034`, not `BE68 5390 0754 7034`.
+
 ## Amounts
 
 An amount is a whole number of thousandths of its currency, as a `number`: `-9680` is -9.68.
@@ -71,6 +76,9 @@ Floats can't represent most decimal fractions, so `0.1 + 0.2` would be `0.300000
 - A `number` rather than a `bigint`, because statements fit and JSON can carry it: a whole number is
   exact up to 9 007 199 254 740 991, and CODA's largest amount, 15 digits, is below that. A format
   that allows longer amounts throws on one that isn't a safe integer instead of rounding it.
+- Zero is `0`, never `-0`, so a debit is `0 - amount` instead of `-amount`. `-0` compares equal to
+  `0` with `===`, but not with `Object.is` or a test's `toEqual`, so a zero debit would read
+  differently from the same zero in another format.
 - Rates, percentages and quantities are regular decimal numbers, since they aren't money.
 
 ## Dates
@@ -79,11 +87,16 @@ A calendar date is a `'YYYY-MM-DD'` string. A date with a time is `'YYYY-MM-DDTH
 its offset only when the file has one: CODA doesn't specify a timezone, so none is made up. Unknown
 dates are `null`, also when a file writes them as zeros or nines.
 
+A statement's `created_at` is a calendar date in every format, the day as the file writes it,
+because CODA only has the date. CAMT's time and offset stay in `source`.
+
 ## Errors
 
 A parser throws an `Error` that says what it expected, what it found, and where: the line of a text
 format or the element of an XML one, such as `Expected a number, got "00000000000X000" on line 3`.
-A file that doesn't add up, like totals that don't match its movements, throws too. A parser never
+The error quotes only the zone it couldn't read, with core's `quote`, which cuts it to 40
+characters: a whole record or `:86:` field is someone's payments, and the line already says where it
+is. A file that doesn't add up, like totals that don't match its movements, throws too. A parser never
 returns incomplete or wrong data instead.
 
 ## Tests and benchmarks

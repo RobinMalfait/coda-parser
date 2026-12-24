@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, it } from 'vitest'
-import { isoDate, isValidCreditorReference, isValidIban, normalizeIban, parseDate } from '.'
+import { isoDate, isValidCreditorReference, isValidIban, normalizeIban, parseDate, quote } from '.'
 import { parseDecimalAmount } from '.'
 import { formatStructuredCommunication, parseStructuredCommunication } from './be.ts'
 
@@ -156,6 +156,22 @@ it.each([
   expect(isValidIban(value)).toBe(false)
 })
 
+// ISO 7064 MOD 97-10 only computes the check digits 02 to 98. `00`, `01` and `99` leave the same
+// remainder as the check digits 97 apart, which are the right ones for these.
+it.each([
+  ['BE00000000000002', 'BE97000000000002'],
+  ['BE01000000000081', 'BE98000000000081'],
+  ['BE99000000000063', 'BE02000000000063'],
+])('should not accept %s, only %s', (invalid, valid) => {
+  expect(isValidIban(invalid)).toBe(false)
+  expect(isValidIban(valid)).toBe(true)
+})
+
+it('should only accept the check digits 02 to 98 in a creditor reference', () => {
+  expect(isValidCreditorReference('RF0072')).toBe(false)
+  expect(isValidCreditorReference('RF9772')).toBe(true)
+})
+
 // The example from ISO 11649
 it('should accept a creditor reference', () => {
   expect(isValidCreditorReference('RF18539007547034')).toBe(true)
@@ -203,4 +219,12 @@ it('should use 97 as the check digits when the remainder is 0', () => {
 it('should format a structured communication', () => {
   expect(formatStructuredCommunication('111050940656')).toBe('+++111/0509/40656+++')
   expect(() => formatStructuredCommunication('111050940657')).toThrow()
+})
+
+it('should quote a value, cut to its start', () => {
+  expect(quote('BE68539007547034')).toBe('"BE68539007547034"')
+  expect(quote('/NAME/Jan Peeters/REMI/Invoice 2025-001 for December\n17.98 USD')).toBe(
+    '"/NAME/Jan Peeters/REMI/Invoice 2025-001 …"'
+  )
+  expect(quote('a\nb')).toBe('"a\\nb"')
 })
