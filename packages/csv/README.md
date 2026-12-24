@@ -67,7 +67,7 @@ count for rows without a value of their own. A row without either throws.
 - Account numbers keep how they're written in `number`, and get an `iban` when they're a valid IBAN.
 - A structured communication becomes `{ type: 'structured', scheme: 'BE' }` for `+++…+++`, or
   `scheme: 'RF'` for an ISO 11649 creditor reference, also when a bank writes it in the column of the
-  free communication. A row without a communication gets an empty unstructured one.
+  free communication. A row without a communication gets `null`.
 - CSV exports have no opening or closing balance, so those are `null`. The balance some banks write
   on each row stays in `source`, because it isn't known yet whether it's the balance before or after
   the row.

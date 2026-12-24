@@ -101,7 +101,7 @@ function toAccount(number: string, bic: string | null, currency: string | null):
   return { number, iban: isValidIban(iban) ? iban : null, bic, currency }
 }
 
-function toCommunication(row: Transaction): Communication {
+function toCommunication(row: Transaction): Communication | null {
   if (row.structured_communication !== null) {
     let structured = readStructured(row.structured_communication)
     if (structured === null) {
@@ -118,8 +118,7 @@ function toCommunication(row: Transaction): Communication {
     return readStructured(row.communication) ?? { type: 'unstructured', value: row.communication }
   }
 
-  // As CODA has a communication zone that's empty
-  return { type: 'unstructured', value: '' }
+  return null
 }
 
 function readStructured(value: string): Communication | null {
