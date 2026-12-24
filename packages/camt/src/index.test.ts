@@ -652,6 +652,28 @@ describe('reads the elements other samples leave out', () => {
   })
 })
 
+it('numbers unread elements of the same name by their position', () => {
+  let message = parse(
+    VERSION_08.replace('<Ntry>', '<Foo/><Bar><Foo/></Bar><Foo><Baz/></Foo><Ntry>')
+  )
+  expect(message.statements[0].unread.map((unread) => unread.path)).toEqual([
+    'Document/BkToCstmrStmt/Stmt[1]/Foo[1]',
+    'Document/BkToCstmrStmt/Stmt[1]/Bar',
+    'Document/BkToCstmrStmt/Stmt[1]/Foo[2]',
+  ])
+})
+
+// Each unread element counted its siblings again for its path: 40,000 of them took 14 seconds
+it('reads 40,000 unknown elements side by side in linear time', () => {
+  let xml = VERSION_08.replace('<Ntry>', `${'<Foo/>'.repeat(40_000)}<Ntry>`)
+
+  let start = performance.now()
+  let [statement] = parse(xml).statements
+  expect(performance.now() - start).toBeLessThan(500)
+  expect(statement.unread).toHaveLength(40_000)
+  expect(statement.unread[39_999].path).toBe('Document/BkToCstmrStmt/Stmt[1]/Foo[40000]')
+})
+
 it('reads a statement the same with a prefix or without a namespace', () => {
   let prefixed = VERSION_08.replace(/<(\/?)([A-Za-z]+)/g, '<$1camt:$2').replace(
     'xmlns="',
