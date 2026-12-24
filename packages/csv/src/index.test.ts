@@ -394,7 +394,7 @@ describe('toStatements', () => {
     })
   })
 
-  it('reads a creditor reference, and an empty communication', () => {
+  it('reads a creditor reference, and a row without a communication', () => {
     let table = parse(
       'Datum;Bedrag;Bericht\n01/02/2026;1;RF18 5390 0754 7034\n02/02/2026;2;\n03/02/2026;3;RF19 5390 0754 7034\n',
       { ...options, columns: { booking_date: 'Datum', amount: 'Bedrag', communication: 'Bericht' } }
@@ -406,7 +406,7 @@ describe('toStatements', () => {
       )
     ).toEqual([
       { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' },
-      { type: 'unstructured', value: '' },
+      null,
       // The check digits are wrong, so it's no creditor reference
       { type: 'unstructured', value: 'RF19 5390 0754 7034' },
     ])
