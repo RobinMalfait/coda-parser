@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { validateXML } from 'xmllint-wasm'
-import { parse } from './index.ts'
+import { parse, toStatements } from './index.ts'
 
 // Writes the elements of camt.053 in the order of the sequences in the ISO 20022 schemas, with
 // their own escaping, so neither depends on the parser or the XML reader.
@@ -24,8 +24,45 @@ type Version = '02' | '08'
 let text = (maxLength: number) =>
   fc.stringMatching(new RegExp(`^[A-Za-z0-9&<>'"/.,-][A-Za-z0-9 &<>'"/.,-]{0,${maxLength - 1}}$`))
 let code4 = fc.stringMatching(/^[A-Z]{4}$/)
-let currency = fc.constantFrom('EUR', 'USD', 'GBP', 'JPY', 'CHF')
-let iban = fc.stringMatching(/^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$/)
+// Mostly EUR, so the parts of a batch are often in the currency of their entry
+let currency = fc.oneof(
+  { arbitrary: fc.constant('EUR'), weight: 4 },
+  fc.constantFrom('USD', 'GBP', 'JPY', 'CHF')
+)
+
+// ISO 7064 MOD 97-10 of a reference with the first 4 characters moved to the end, every letter
+// written as a number (A = 10, …, Z = 35)
+function mod97(value: string) {
+  let rearranged = value.slice(4) + value.slice(0, 4)
+  let numeric = rearranged.replace(/[A-Z]/g, (letter) => `${letter.charCodeAt(0) - 55}`)
+  return Number(BigInt(numeric) % 97n)
+}
+// Check digits that make the reference leave 1 when divided by 97
+function withCheckDigits(prefix: string, body: string) {
+  let check = 98 - mod97(`${prefix}00${body}`)
+  return `${prefix}${`${check}`.padStart(2, '0')}${body}`
+}
+
+// ISO 13616 IBANs, with check digits that are right or, mostly, wrong
+let validIban = fc
+  .tuple(fc.stringMatching(/^[A-Z]{2}$/), fc.stringMatching(/^[A-Z0-9]{1,30}$/))
+  .map(([country, bban]) => withCheckDigits(country, bban))
+let iban = fc.oneof(fc.stringMatching(/^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$/), validIban)
+let isIban = (value: string) => /^[A-Z]{2}[0-9]{2}[A-Z0-9]{1,30}$/.test(value) && mod97(value) === 1
+
+// ISO 11649 creditor references, `RF`, 2 check digits and at most 21 letters or digits
+let creditorReference = fc
+  .stringMatching(/^[A-Z0-9]{1,21}$/)
+  .map((body) => withCheckDigits('RF', body))
+let isCreditorReference = (value: string) =>
+  /^RF[0-9]{2}[A-Z0-9]{1,21}$/.test(value) && mod97(value) === 1
+
+// Belgian structured communications: 10 digits, then the 10 digits modulo 97, or 97 when that is 0
+let structuredCommunication = fc
+  .stringMatching(/^[0-9]{10}$/)
+  .map((digits) => `${digits}${`${Number(digits) % 97 || 97}`.padStart(2, '0')}`)
+let isStructuredCommunication = (value: string) =>
+  /^[0-9]{12}$/.test(value) && Number(value.slice(0, 10)) % 97 === Number(value.slice(10)) % 97
 let digits = fc.stringMatching(/^[1-9][0-9]{0,8}$/)
 
 // ISODate, `YYYY-MM-DD`
@@ -77,6 +114,7 @@ function party(version: Version) {
         country === null ? null : el('PstlAdr', value('Ctry', country)),
       ]
       return {
+        input: { name, country },
         // Party40Choice from version 08 on
         xml: version === '08' ? el('Pty', ...fields) : fields.join(''),
         value: {
@@ -114,23 +152,38 @@ function transaction(version: Version) {
       purpose: optional(code4),
       unstructured: fc.array(text(140), { maxLength: 2 }),
       structured: optional(
-        fc.record({
-          code: fc.constantFrom('SCOR', 'RADM', 'RPIN'),
-          issuer: optional(fc.constantFrom('BBA', 'ISO')),
-          reference: text(35),
-        })
+        fc.oneof(
+          fc.record({
+            code: fc.constantFrom('SCOR', 'RADM', 'RPIN'),
+            issuer: optional(fc.constantFrom('BBA', 'ISO')),
+            reference: text(35),
+          }),
+          fc.record({
+            code: fc.constant('SCOR'),
+            issuer: fc.constant('BBA'),
+            reference: structuredCommunication,
+          }),
+          fc.record({
+            code: fc.constant('SCOR'),
+            issuer: optional(fc.constant('ISO')),
+            reference: creditorReference,
+          })
+        )
       ),
       additional_information: optional(text(500)),
     })
     .map((input) => {
-      // The amount of a transaction is in version 03 and later
+      // The amount of a transaction is in version 03 and later, before that it can be the
+      // transaction amount of its amount details, without a credit debit indicator
       let amount = version === '08' ? input.amount : null
+      let transactionAmount = version === '02' ? (input.amount?.[0] ?? null) : null
       let parties = [input.debtor, input.debtor_account, input.creditor, input.creditor_account]
       let hasParties = parties.some((party) => party !== null)
       let hasRemittance = input.unstructured.length > 0 || input.structured !== null
       let hasReferences = input.end_to_end_id !== null || input.mandate_id !== null
 
       return {
+        input,
         xml: el(
           'TxDtls',
           hasReferences
@@ -144,6 +197,14 @@ function transaction(version: Version) {
             ? null
             : value('Amt', amount[0].xml, ` Ccy="${amount[0].value.currency}"`),
           amount === null ? null : value('CdtDbtInd', amount[1]),
+          transactionAmount &&
+            el(
+              'AmtDtls',
+              el(
+                'TxAmt',
+                value('Amt', transactionAmount.xml, ` Ccy="${transactionAmount.value.currency}"`)
+              )
+            ),
           hasParties
             ? el(
                 'RltdPties',
@@ -188,6 +249,13 @@ function transaction(version: Version) {
             : null,
           amount: amount?.[0].value ?? null,
           credit_debit: amount?.[1] ?? null,
+          amount_details: transactionAmount && {
+            instructed: null,
+            transaction: { amount: transactionAmount.value, currency_exchange: null },
+            counter_value: null,
+            announced_posting: null,
+            proprietary: [],
+          },
           related_parties: hasParties
             ? expect.objectContaining({
                 debtor: input.debtor && expect.objectContaining(input.debtor.value),
@@ -252,6 +320,8 @@ function entry(version: Version) {
       let domain = input.domain ?? (input.proprietary ? null : (['PMNT', 'RCDT', 'ESCT'] as const))
 
       return {
+        input,
+        domain,
         amount: input.amount,
         credit_debit: input.credit_debit,
         xml: el(
@@ -365,6 +435,7 @@ function statement(version: Version) {
       let net = sum(credits) - sum(debits)
 
       return {
+        input,
         xml: el(
           'Stmt',
           value('Id', input.id),
@@ -576,6 +647,179 @@ it('either reads a broken file or throws an error with its position', async () =
           expect((error as Error).message).toMatch(
             /( on line \d+, column \d+| in Document(\/[A-Za-z0-9[\]]+)*|, got .*)$/
           )
+        }
+      }
+    )
+  )
+})
+
+// What every generated statement maps to, worked out from what the generators wrote
+type Generated<T extends (...args: any) => fc.Arbitrary<any>> =
+  ReturnType<T> extends fc.Arbitrary<infer U> ? U : never
+type GeneratedTransaction = Generated<typeof transaction>
+type GeneratedEntry = Generated<typeof entry>
+type GeneratedStatement = Generated<typeof statement>
+
+let sign = (creditDebit: 'CRDT' | 'DBIT') => (creditDebit === 'DBIT' ? -1 : 1)
+let day = (date: { value: { date?: string; date_time?: string } } | null) =>
+  date === null ? null : (date.value.date ?? date.value.date_time!.slice(0, 10))
+
+function expectedAccount(written: string | null, currency: string | null = null) {
+  if (written === null) return null
+  return { number: written, iban: isIban(written) ? written : null, bic: null, currency }
+}
+
+function expectedCommunication(transaction: GeneratedTransaction['input']) {
+  let structured = transaction.structured
+  if (structured) {
+    let reference = structured.reference.trim()
+    if (structured.issuer === 'BBA') {
+      return isStructuredCommunication(reference)
+        ? { type: 'structured', scheme: 'BE', reference }
+        : { type: 'unknown', value: reference }
+    }
+    if (structured.issuer === 'ISO' || reference.startsWith('RF')) {
+      return isCreditorReference(reference)
+        ? { type: 'structured', scheme: 'RF', reference }
+        : { type: 'unknown', value: reference }
+    }
+    return { type: 'unknown', value: reference }
+  }
+  if (transaction.unstructured.length > 0) {
+    return { type: 'unstructured', value: transaction.unstructured.join('\n') }
+  }
+  return null
+}
+
+function expectedParts(
+  entry: GeneratedEntry,
+  transaction: GeneratedTransaction | null,
+  creditDebit: 'CRDT' | 'DBIT'
+) {
+  let input = transaction?.input ?? null
+  // Money that goes out goes to the creditor, unless the entry reverses it
+  let outgoing = (creditDebit === 'DBIT') !== (entry.input.reversal === true)
+  let party = outgoing ? input?.creditor : input?.debtor
+  let account = outgoing ? input?.creditor_account : input?.debtor_account
+  let country = party?.input.country ?? null
+
+  return {
+    end_to_end_id: input?.end_to_end_id ?? null,
+    mandate_id: input?.mandate_id ?? null,
+    creditor_id: null,
+    purpose: input?.purpose ?? null,
+    category_purpose: null,
+    return: entry.input.reversal ? { type: 'reversal', reason: null } : null,
+    instructed_amount: null,
+    counterparty: {
+      name: party?.value.name ?? null,
+      account: expectedAccount(account?.value.id.iban ?? null),
+      address: country === null ? null : { lines: [], country },
+      ultimate: null,
+    },
+    communication: input ? expectedCommunication(input) : null,
+  }
+}
+
+function expectedTransaction(version: Version, entry: GeneratedEntry) {
+  let transactions = entry.input.details.flatMap((details) => details.transactions)
+  let single = transactions.length === 1 ? transactions[0] : null
+  let code = {
+    iso: entry.domain && {
+      domain: entry.domain[0],
+      family: entry.domain[1],
+      subfamily: entry.domain[2],
+    },
+    proprietary: entry.input.proprietary && {
+      issuer: entry.input.proprietary[1],
+      code: entry.input.proprietary[0],
+    },
+  }
+
+  let parts = transactions.length > 1 ? transactions : []
+  let details = parts.map((transaction) => {
+    let written = transaction.input.amount
+    // Version 02 only has the amount in its amount details, in the account's currency, and
+    // without a credit debit indicator
+    let amount = written?.[0].value ?? null
+    let creditDebit = version === '08' ? written?.[1] : entry.credit_debit
+    if (amount === null || (version === '02' && amount.currency !== entry.amount.value.currency)) {
+      return null
+    }
+    return Object.assign(expectedParts(entry, transaction, creditDebit!), {
+      amount: sign(creditDebit!) * amount.value,
+      currency: amount.currency,
+      status: 'booked',
+      booking_date: day(entry.input.booking_date),
+      value_date: day(entry.input.value_date),
+      bank_reference: null,
+      code,
+      details: [],
+      source: expect.objectContaining(transaction.value),
+    })
+  })
+  if (details.includes(null)) return null
+
+  return Object.assign(expectedParts(entry, single, entry.credit_debit), {
+    amount: sign(entry.credit_debit) * entry.amount.value.value,
+    currency: entry.amount.value.currency,
+    status: 'booked',
+    booking_date: day(entry.input.booking_date),
+    value_date: day(entry.input.value_date),
+    bank_reference: entry.input.account_servicer_reference,
+    code,
+    details,
+    source: expect.objectContaining(entry.value),
+  })
+}
+
+function expectedStatement(version: Version, statement: GeneratedStatement) {
+  let balance = (code: string) => {
+    let found = statement.input.balances.find(([type]) => type === code)
+    if (!found) return null
+    let [, amount, creditDebit, date] = found
+    return {
+      amount: sign(creditDebit) * amount.value.value,
+      currency: amount.value.currency,
+      date: day(date),
+    }
+  }
+
+  let transactions = []
+  for (let entry of statement.input.entries) {
+    if (entry.input.status !== 'BOOK') continue
+    let transaction = expectedTransaction(version, entry)
+    if (transaction === null) return null
+    transactions.push(transaction)
+  }
+
+  return {
+    account: expectedAccount(statement.input.account, statement.input.currency),
+    sequence: statement.input.legal_sequence,
+    created_at: statement.input.created_at,
+    opening_balance: balance('OPBD') ?? balance('PRCD'),
+    closing_balance: balance('CLBD'),
+    transactions,
+    source: expect.objectContaining(statement.value),
+  }
+}
+
+it('maps the booked entries of every statement to transactions', async () => {
+  await fc.assert(
+    fc.property(
+      fc
+        .constantFrom('02' as const, '08' as const)
+        .chain((version) => message(version).map((message) => ({ version, message }))),
+      ({ version, message }) => {
+        let expected = message.statements.map((statement) => expectedStatement(version, statement))
+
+        // A part of a batch without an amount in the account's currency
+        if (expected.includes(null)) {
+          expect(() => toStatements(parse(message.xml))).toThrowError(
+            /^Expected an Amt or an AmtDtls in [A-Z]{3} in Stmt\[\d+\]\/Ntry\[\d+\]\/NtryDtls\[\d+\]\/TxDtls\[\d+\]$/
+          )
+        } else {
+          expect(toStatements(parse(message.xml))).toEqual(expected)
         }
       }
     )

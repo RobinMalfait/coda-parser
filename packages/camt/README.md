@@ -19,6 +19,30 @@ summary doesn't match its entries throws.
 
 The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!DOCTYPE>`.
 
+`toStatements` maps a message to the statements of `@robinmalfait/bank-statement-core`, the same
+shape every parser in this repository returns:
+
+```ts
+import { parse, toStatements } from '@robinmalfait/camt-parser'
+
+let [statement] = toStatements(parse(xml))
+statement.opening_balance // { amount: 1773750, currency: 'EUR', date: '2009-04-28' }
+statement.transactions[0].amount // -1024030, negative for a debit
+statement.transactions[0].counterparty.name // 'HOTEL RESERVATION'
+```
+
+- Only booked entries (`Sts` `BOOK`) become transactions, because only those add up to the closing
+  balance. The others stay in `source`.
+- The opening balance is `OPBD`, or `PRCD` without one, and the closing balance is `CLBD`.
+- The counterparty is the creditor when money goes out and the debtor when it comes in. A reversal
+  (`RvslInd`) turns this around, because its original operation went the other way.
+- An entry with one `TxDtls` takes its details. An entry with more is a batch, and each `TxDtls`
+  becomes one of its `details`.
+- The creditor reference with the issuer `BBA` is a Belgian structured communication (`BE`), with
+  `ISO` or starting with `RF` an ISO 11649 reference (`RF`). Its check digits have to pass, otherwise
+  it's `unknown`. Without a creditor reference the `Ustrd` lines are the communication.
+- An IBAN whose check digits don't pass keeps its number, with `iban` set to `null`.
+
 ## Resources
 
 Copies in `resources/`, kept where their terms allow it:

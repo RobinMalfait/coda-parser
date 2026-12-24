@@ -957,3 +957,5 @@ function formatAmount(thousandths: number) {
   let absolute = Math.abs(thousandths)
   return `${sign}${Math.trunc(absolute / 1000)}.${`${absolute % 1000}`.padStart(3, '0')}`
 }
+
+export { toStatements } from './statements.ts'

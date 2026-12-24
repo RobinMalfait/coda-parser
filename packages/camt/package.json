@@ -17,7 +17,7 @@
     "test": "vitest run",
     "tdd": "vitest watch",
     "bench": "node src/index.bench.ts",
-    "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --minify && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && bun build ./src/index.ts --outdir dist --target browser --format esm --packages external --minify && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"
   },
   "author": "Robin Malfait",
@@ -26,6 +26,9 @@
     "type": "git",
     "url": "git+https://github.com/RobinMalfait/bank-statements.git",
     "directory": "packages/camt"
+  },
+  "dependencies": {
+    "@robinmalfait/bank-statement-core": "workspace:^"
   },
   "devDependencies": {
     "fast-check": "^5.0.1",
