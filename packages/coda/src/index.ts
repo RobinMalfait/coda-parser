@@ -41,9 +41,18 @@ export function sniff(text: string) {
 export function parse(coda: string) {
   let statements: Line[][] = []
 
-  for (let [i, record] of coda.trim().split('\n').entries()) {
+  // Not `trim`, because that would also remove the blank lines before the first record, and with them
+  // the line numbers in errors
+  let text = coda.charCodeAt(0) === BYTE_ORDER_MARK ? coda.slice(1) : coda
+
+  for (let [i, record] of text.split('\n').entries()) {
     let line = record.endsWith('\r') ? record.slice(0, -1) : record
     if (line.trim() === '') continue
+
+    // What comes after position 128 isn't part of any zone, so it would be lost without an error
+    if (line.length > 128 && line.slice(128).trim() !== '') {
+      throw new Error(`Expected at most 128 characters, got ${line.length} on line ${i + 1}`)
+    }
 
     if (line[0] === '0') {
       statements.push([])
@@ -52,7 +61,10 @@ export function parse(coda: string) {
     }
 
     // Some tools strip trailing whitespace, but every record is 128 characters long
-    statements[statements.length - 1].push({ line: line.padEnd(128), lineNumber: i + 1 })
+    statements[statements.length - 1].push({
+      line: line.slice(0, 128).padEnd(128),
+      lineNumber: i + 1,
+    })
   }
 
   return statements.map((records) => parseStatement(records))
@@ -227,7 +239,8 @@ function parseStatement(records: Line[]) {
       }
 
       default: {
-        throw new Error(`Unexpected record on line ${lineNumber}: "${line.trim()}"`)
+        // Only the record identification, the line number already tells which record it is
+        throw new Error(`Unexpected record "${line.slice(0, 2)}" on line ${lineNumber}`)
       }
     }
   }
@@ -319,6 +332,17 @@ function isNext(
 
 // Header record 0
 function parseHeader(line: string) {
+  // Another version or application has its zones in other positions, so reading it as this one would
+  // return wrong values
+  for (let [zone, actual, expected] of [
+    ['zeros', line.slice(1, 5), '0000'],
+    ['application code', line.slice(14, 16), '05'],
+    ['version code', line[127], '2'],
+  ]) {
+    if (actual !== expected)
+      throw new Error(`Expected the ${zone} to be ${expected}, got "${actual}"`)
+  }
+
   let stream = new StringStream(line)
 
   return {
@@ -379,7 +403,7 @@ function parseOldBalance(line: string) {
         // 1 = foreign account number
         // 2 = IBAN of the Belgian account number
         // 3 = IBAN of the foreign account number
-        Number(line[1]),
+        parseNumber(line[1]),
 
         // Account number and currency code (see 7.5)
         line.slice(5, 42)
@@ -727,6 +751,7 @@ function parseTrailer(line: string) {
 }
 
 function parseTransactionCode(input: string) {
+  parseDigits(input)
   let family = input.slice(1, 3)
   let transaction = input.slice(3, 5)
   let category = input.slice(5, 8)
@@ -2521,6 +2546,7 @@ function writeDate(date: string | null, length: 6 | 8 | 10) {
   return zone.padEnd(length)
 }
 
+const BYTE_ORDER_MARK = 0xfeff
 const TAB = 0x09
 const CARRIAGE_RETURN = 0x0d
 const SPACE = 0x20

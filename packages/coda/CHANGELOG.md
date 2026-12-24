@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Depend on `@robinmalfait/bank-statement-core`
 
+### Fixed
+
+- Throw when the header's version code isn't `2`, its application code isn't `05` or its zeros aren't zeros, instead of reading another layout as version 2
+- Throw when a record is longer than 128 characters, instead of ignoring what comes after position 128
+- Throw when a transaction code or the account structure isn't a number, instead of reading a blank account structure as a Belgian account number
+- Count blank lines at the start of a file in the line numbers of errors
+- Quote only the record identification of an unexpected record in its error, not the whole record
+
 ## [1.0.1] - 2026-12-24
 
 ### Fixed
