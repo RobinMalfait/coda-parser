@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decode, guess, parse, type Options } from '.'
+import { decode, guess, parse, toStatements, type Options } from '.'
 
 let options: Options = {
   delimiter: ';',
@@ -297,5 +297,179 @@ describe('guess', () => {
     ],
   ])('throws on %j', (csv, message) => {
     expect(() => guess(csv)).toThrow(new Error(message))
+  })
+})
+
+describe('toStatements', () => {
+  let columns = {
+    account: 'Rekening',
+    booking_date: 'Datum',
+    value_date: 'Valuta',
+    amount: 'Bedrag',
+    currency: 'Munt',
+    counterparty_name: 'Naam',
+    counterparty_account: 'Tegenrekening',
+    counterparty_bic: 'BIC',
+    counterparty_address: ['Straat', 'Gemeente'],
+    communication: 'Bericht',
+    structured_communication: 'OGM',
+    bank_reference: 'Ref',
+  }
+  let header =
+    'Rekening;Datum;Valuta;Bedrag;Munt;Naam;Tegenrekening;BIC;Straat;Gemeente;Bericht;OGM;Ref'
+
+  it('maps each row to a transaction of its account', () => {
+    let table = parse(
+      [
+        header,
+        'BE68 5390 0754 7034;03/01/2026;02/01/2026;-1.120,00;EUR;Fluvius;BE71 0961 2345 6769;GKCCBEBB;Kerkstraat 1;1000 Brussel;;+++090/9337/55493+++;R1',
+        'BE68 5390 0754 7034;04/01/2026;;12,50;EUR;;;;;;Factuur 12;;',
+        '378-1568321-22;05/01/2026;;-3,00;EUR;Winkel;378-0000000-00;;;;+++090/9337/55493+++;;',
+      ].join('\n'),
+      { ...options, columns }
+    )
+
+    let statements = toStatements(table)
+
+    expect(
+      statements.map(({ account, transactions }) => ({ account, count: transactions.length }))
+    ).toEqual([
+      {
+        account: {
+          number: 'BE68 5390 0754 7034',
+          iban: 'BE68539007547034',
+          bic: null,
+          currency: 'EUR',
+        },
+        count: 2,
+      },
+      { account: { number: '378-1568321-22', iban: null, bic: null, currency: 'EUR' }, count: 1 },
+    ])
+    expect(statements[0]).toMatchObject({
+      sequence: null,
+      created_at: null,
+      opening_balance: null,
+      closing_balance: null,
+      source: table,
+    })
+    expect(statements[0].transactions[0]).toEqual({
+      amount: -1120000,
+      currency: 'EUR',
+      status: 'booked',
+      booking_date: '2026-01-03',
+      value_date: '2026-01-02',
+      bank_reference: 'R1',
+      end_to_end_id: null,
+      mandate_id: null,
+      creditor_id: null,
+      code: { iso: null, proprietary: null },
+      purpose: null,
+      category_purpose: null,
+      return: null,
+      instructed_amount: null,
+      counterparty: {
+        name: 'Fluvius',
+        account: {
+          number: 'BE71 0961 2345 6769',
+          iban: 'BE71096123456769',
+          bic: 'GKCCBEBB',
+          currency: null,
+        },
+        address: { lines: ['Kerkstraat 1', '1000 Brussel'], country: null },
+        ultimate: null,
+      },
+      communication: { type: 'structured', scheme: 'BE', reference: '090933755493' },
+      details: [],
+      source: table.transactions[0],
+    })
+    expect(statements[0].transactions[1]).toMatchObject({
+      counterparty: { name: null, account: null, address: null },
+      communication: { type: 'unstructured', value: 'Factuur 12' },
+    })
+    // A structured communication in the column of the free one, as Belfius writes it
+    expect(statements[1].transactions[0].communication).toEqual({
+      type: 'structured',
+      scheme: 'BE',
+      reference: '090933755493',
+    })
+  })
+
+  it('reads a creditor reference, and an empty communication', () => {
+    let table = parse(
+      'Datum;Bedrag;Bericht\n01/02/2026;1;RF18 5390 0754 7034\n02/02/2026;2;\n03/02/2026;3;RF19 5390 0754 7034\n',
+      { ...options, columns: { booking_date: 'Datum', amount: 'Bedrag', communication: 'Bericht' } }
+    )
+
+    expect(
+      toStatements(table, { account: 'BE68539007547034', currency: 'EUR' })[0].transactions.map(
+        (transaction) => transaction.communication
+      )
+    ).toEqual([
+      { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' },
+      { type: 'unstructured', value: '' },
+      // The check digits are wrong, so it's no creditor reference
+      { type: 'unstructured', value: 'RF19 5390 0754 7034' },
+    ])
+  })
+
+  it('gives an account in several currencies no currency', () => {
+    let table = parse(
+      `${header}\nBE68539007547034;01/02/2026;;1;EUR;;;;;;;;\nBE68539007547034;01/02/2026;;1;USD;;;;;;;;\n`,
+      {
+        ...options,
+        columns,
+      }
+    )
+
+    let [statement] = toStatements(table)
+
+    expect(statement.account.currency).toBeNull()
+    expect(statement.transactions.map((transaction) => transaction.currency)).toEqual([
+      'EUR',
+      'USD',
+    ])
+  })
+
+  it('takes the account and the currency from the options only when a row has none', () => {
+    let table = parse(
+      `${header}\nBE68539007547034;01/02/2026;;1;USD;;;;;;;;\n;01/02/2026;;1;;;;;;;;;\n`,
+      {
+        ...options,
+        columns,
+      }
+    )
+
+    let statements = toStatements(table, { account: 'BE71096123456769', currency: 'EUR' })
+
+    expect(
+      statements.map((statement) => [statement.account.number, statement.account.currency])
+    ).toEqual([
+      ['BE68539007547034', 'USD'],
+      ['BE71096123456769', 'EUR'],
+    ])
+  })
+
+  it.each([
+    [
+      'Datum;Bedrag;OGM\n01/02/2026;1;\n',
+      { currency: 'EUR' },
+      'Expected an account number on line 2, in an account column or the account option',
+    ],
+    [
+      'Datum;Bedrag;OGM\n01/02/2026;1;\n',
+      { account: 'BE68539007547034' },
+      'Expected a currency on line 2, in a currency column or the currency option',
+    ],
+    [
+      'Datum;Bedrag;OGM\n01/02/2026;1;+++090/9337/55494+++\n',
+      { account: 'BE68539007547034', currency: 'EUR' },
+      'Expected a structured communication, got "+++090/9337/55494+++" on line 2',
+    ],
+  ])('throws on %j with %j', (csv, statementOptions, message) => {
+    let table = parse(csv, {
+      ...options,
+      columns: { booking_date: 'Datum', amount: 'Bedrag', structured_communication: 'OGM' },
+    })
+    expect(() => toStatements(table, statementOptions)).toThrow(new Error(message))
   })
 })

@@ -3,6 +3,7 @@ import { parseCurrency, readRows, toText } from './read.ts'
 
 export { guess } from './guess.ts'
 export { decode } from './read.ts'
+export { toStatements, type StatementOptions } from './statements.ts'
 
 export type Delimiter = ';' | ',' | '\t' | '|'
 export type DecimalMark = ',' | '.'
