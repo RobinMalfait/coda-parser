@@ -15,7 +15,8 @@ It reads `camt.053.001.02`, which Belgian banks send according to the
 [Febelfin guidelines](https://febelfin.be/nl/publicaties/2023/febelfin-standaarden-voor-online-bankieren),
 as well as `camt.053.001.08` and the versions in between. Elements are read by their name, with or
 without a namespace or a prefix. Amounts are whole numbers in thousandths, and a statement whose
-summary doesn't match its entries throws.
+summary doesn't match its entries throws. That includes the totals per bank transaction code,
+except a forecast and totals for a date, which don't say which entries they count.
 
 Nothing in a file is lost. The message, every statement, entry and transaction details have an
 `unread` list with the elements in them that no field reads, such as a securities account or the
