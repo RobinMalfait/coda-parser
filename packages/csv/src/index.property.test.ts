@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, it } from 'vitest'
-import { decode, guess, parse, type Columns, type DateFormat, type Options } from '.'
+import { decode, guess, parse, toStatements, type Columns, type DateFormat, type Options } from '.'
 
 // Writes a file the way RFC 4180 describes it, independent of the reader: a field that holds the
 // delimiter, a quote or a line break is quoted, and a quote inside it doubled. Other fields are
@@ -422,6 +422,68 @@ it('either parses a valid file with one character changed or throws an error tha
         let text = valid.slice(0, at) + replacement + valid.slice(at + 1)
         expectOwnError(() => parse(text, options))
         expectOwnError(() => guess(text))
+      }
+    )
+  )
+})
+
+// Belgian account numbers: a bank code and an account, followed by 2 check digits that are the first
+// 10 digits modulo 97, or 97 when that's 0. The IBAN's own check digits make the whole number,
+// with `BE` as 1114 and moved to the end, leave 1 when divided by 97.
+let belgianIban = fc.nat({ max: 10 ** 10 - 1 }).map((value) => {
+  let ten = `${value}`.padStart(10, '0')
+  let bban = ten + `${value % 97 || 97}`.padStart(2, '0')
+  let check = 98n - (BigInt(`${bban}111400`) % 97n)
+  return `BE${`${check}`.padStart(2, '0')}${bban}`
+})
+
+it('maps every row once, in order, to the statement of its account', () => {
+  fc.assert(
+    fc.property(
+      fc.array(belgianIban, { minLength: 1, maxLength: 3 }),
+      fc.array(fc.record({ account: fc.nat(), amount, spaced: fc.boolean() }), { maxLength: 20 }),
+      (accounts, rows) => {
+        let written = rows.map((row) => {
+          let iban = accounts[row.account % accounts.length]
+          return {
+            iban,
+            number: row.spaced ? iban.replace(/(.{4})/g, '$1 ').trim() : iban,
+            amount: row.amount,
+          }
+        })
+        let text = write(
+          [
+            ['Rekening', 'Datum', 'Bedrag'],
+            ...written.map((row) => [
+              row.number,
+              '01/02/2026',
+              formatAmount(row.amount, ',', '', false),
+            ]),
+          ],
+          ';',
+          [false],
+          '\n'
+        )
+        let table = parse(text, {
+          delimiter: ';',
+          decimal: ',',
+          date: { order: 'DMY', separator: '/' },
+          columns: { account: 'Rekening', booking_date: 'Datum', amount: 'Bedrag' },
+        })
+
+        let statements = toStatements(table, { currency: 'EUR' })
+
+        // Rows of the same account written in two ways are two numbers as written, with one IBAN
+        let numbers = [...new Set(written.map((row) => row.number))]
+        expect(statements.map((statement) => statement.account.number)).toEqual(numbers)
+        for (let statement of statements) {
+          let expected = written.filter((row) => row.number === statement.account.number)
+          expect(statement.account.iban).toBe(expected[0].iban)
+          expect(statement.transactions.map((transaction) => transaction.amount)).toEqual(
+            expected.map((row) => row.amount)
+          )
+        }
+        expect(statements.flatMap((statement) => statement.transactions).length).toBe(rows.length)
       }
     )
   )

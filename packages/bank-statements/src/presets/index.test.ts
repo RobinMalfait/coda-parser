@@ -1,4 +1,4 @@
-import { guess, parse } from '@robinmalfait/csv-parser'
+import { guess, parse, toStatements } from '@robinmalfait/csv-parser'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { presets, type Preset } from '../index.ts'
@@ -40,6 +40,18 @@ describe.each(all.map((preset) => [preset.id, preset] as const))('%s', (id, pres
     (name, file) => {
       expect(preset.match.headers).toContainEqual(parse(file, preset.options).header)
       if (preset.match.filename) expect(matchesFilename(preset.match.filename, name)).toBe(true)
+    }
+  )
+
+  // Exports without an account or a currency column get them from the caller
+  it.each(samples(preset).map(({ name, file }) => [name, file] as const))(
+    'has a sample %s that maps to statements',
+    (_, file) => {
+      let table = parse(file, preset.options)
+      let statements = toStatements(table, { account: 'BE68539007547034', currency: 'EUR' })
+      expect(
+        statements.flatMap((statement) => statement.transactions.map((row) => row.source))
+      ).toEqual(table.transactions)
     }
   )
 
