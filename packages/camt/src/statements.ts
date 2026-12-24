@@ -32,14 +32,13 @@ type BankTransactionCode = Entry['bank_transaction_code']
 type Source = Entry | TransactionDetails
 
 export function toStatements(message: Message): Statement<CamtStatement, Source>[] {
-  return message.statements.map((statement, i) => {
-    let path = `Stmt[${i + 1}]`
+  return message.statements.map((statement) => {
     let transactions: Transaction<Source>[] = []
-    for (let [j, entry] of statement.entries.entries()) {
+    for (let entry of statement.entries) {
       // BOOK, PDNG or INFO. Only booked entries add up to the closing balance, so the others stay
       // in `source`.
       if (entry.status.type === 'code' && entry.status.value === 'BOOK') {
-        transactions.push(toTransaction(entry, `${path}/Ntry[${j + 1}]`))
+        transactions.push(toTransaction(entry))
       }
     }
 
@@ -59,20 +58,25 @@ export function toStatements(message: Message): Statement<CamtStatement, Source>
   })
 }
 
-function toTransaction(entry: Entry, path: string): Transaction<Source> {
-  let transactions: { details: TransactionDetails; path: string }[] = []
-  for (let [k, details] of entry.details.entries()) {
-    for (let [l, transaction] of details.transactions.entries()) {
-      transactions.push({
-        details: transaction,
-        path: `${path}/NtryDtls[${k + 1}]/TxDtls[${l + 1}]`,
-      })
-    }
-  }
+function toTransaction(entry: Entry): Transaction<Source> {
+  let transactions = entry.details.flatMap((details) => details.transactions)
 
   // One transaction tells more about the entry. More are the parts of a batch, each with its own
-  // counterparty and communication.
-  let single = transactions.length === 1 ? transactions[0].details : null
+  // counterparty and communication. The schema doesn't require a part to have an amount, and a
+  // part without one can't be a transaction of its own, so then the batch stays one transaction
+  // and its parts stay in `source`.
+  let single = transactions.length === 1 ? transactions[0] : null
+  let parts: Transaction<Source>[] = []
+  if (transactions.length > 1) {
+    for (let details of transactions) {
+      let part = toPart(entry, details)
+      if (part === null) {
+        parts = []
+        break
+      }
+      parts.push(part)
+    }
+  }
 
   return build({
     entry,
@@ -83,16 +87,13 @@ function toTransaction(entry: Entry, path: string): Transaction<Source> {
       entry.account_servicer_reference ?? single?.references?.account_servicer_reference ?? null,
     code: entry.bank_transaction_code,
     amount_details: single?.amount_details ?? entry.amount_details,
-    parts:
-      transactions.length > 1
-        ? transactions.map(({ details, path }) => toPart(entry, details, path))
-        : [],
+    parts,
     source: entry,
   })
 }
 
 // A part of a batch, already included in the entry's amount
-function toPart(entry: Entry, details: TransactionDetails, path: string) {
+function toPart(entry: Entry, details: TransactionDetails) {
   // The amount of a transaction is in version 03 and later. Before that it's only in its amount
   // details, in the account's currency as the transaction amount, as the counter value of an amount
   // in another currency, or as the instructed amount.
@@ -107,9 +108,7 @@ function toPart(entry: Entry, details: TransactionDetails, path: string) {
       }
     }
   }
-  if (amount === null) {
-    throw new Error(`Expected an Amt or an AmtDtls in ${entry.amount.currency} in ${path}`)
-  }
+  if (amount === null) return null
 
   return build({
     entry,

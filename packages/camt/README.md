@@ -37,7 +37,8 @@ statement.transactions[0].counterparty.name // 'HOTEL RESERVATION'
 - The counterparty is the creditor when money goes out and the debtor when it comes in. A reversal
   (`RvslInd`) turns this around, because its original operation went the other way.
 - An entry with one `TxDtls` takes its details. An entry with more is a batch, and each `TxDtls`
-  becomes one of its `details`.
+  becomes one of its `details`. The schema doesn't require a `TxDtls` to have an amount, so a batch
+  with a part without one stays one transaction without `details`, and its parts stay in `source`.
 - The creditor reference with the issuer `BBA` is a Belgian structured communication (`BE`), with
   `ISO` or starting with `RF` an ISO 11649 reference (`RF`). Its check digits have to pass, otherwise
   it's `unknown`. Without a creditor reference the `Ustrd` lines are the communication.

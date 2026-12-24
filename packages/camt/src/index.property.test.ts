@@ -737,7 +737,7 @@ function expectedTransaction(version: Version, entry: GeneratedEntry) {
   }
 
   let parts = transactions.length > 1 ? transactions : []
-  let details = parts.map((transaction) => {
+  let details: (object | null)[] = parts.map((transaction) => {
     let written = transaction.input.amount
     // Version 02 only has the amount in its amount details, in the account's currency, and
     // without a credit debit indicator
@@ -758,7 +758,8 @@ function expectedTransaction(version: Version, entry: GeneratedEntry) {
       source: expect.objectContaining(transaction.value),
     })
   })
-  if (details.includes(null)) return null
+  // A batch with a part without an amount in the account's currency stays one transaction
+  if (details.includes(null)) details = []
 
   return Object.assign(expectedParts(entry, single, entry.credit_debit), {
     amount: sign(entry.credit_debit) * entry.amount.value.value,
@@ -788,9 +789,7 @@ function expectedStatement(version: Version, statement: GeneratedStatement) {
   let transactions = []
   for (let entry of statement.input.entries) {
     if (entry.input.status !== 'BOOK') continue
-    let transaction = expectedTransaction(version, entry)
-    if (transaction === null) return null
-    transactions.push(transaction)
+    transactions.push(expectedTransaction(version, entry))
   }
 
   return {
@@ -812,15 +811,7 @@ it('maps the booked entries of every statement to transactions', async () => {
         .chain((version) => message(version).map((message) => ({ version, message }))),
       ({ version, message }) => {
         let expected = message.statements.map((statement) => expectedStatement(version, statement))
-
-        // A part of a batch without an amount in the account's currency
-        if (expected.includes(null)) {
-          expect(() => toStatements(parse(message.xml))).toThrowError(
-            /^Expected an Amt or an AmtDtls in [A-Z]{3} in Stmt\[\d+\]\/Ntry\[\d+\]\/NtryDtls\[\d+\]\/TxDtls\[\d+\]$/
-          )
-        } else {
-          expect(toStatements(parse(message.xml))).toEqual(expected)
-        }
+        expect(toStatements(parse(message.xml))).toEqual(expected)
       }
     )
   )

@@ -292,6 +292,22 @@ describe('maps version 08', () => {
     })
   })
 
+  // The schema doesn't require the parts of a batch to have an amount
+  it('keeps a batch whose parts have no amount as one transaction', () => {
+    let batch = VERSION_08.replace(
+      '</TxDtls>\n        </NtryDtls>',
+      '</TxDtls>\n          <TxDtls><RmtInf><Ustrd>Second</Ustrd></RmtInf></TxDtls>\n        </NtryDtls>'
+    )
+    let [transaction] = toStatements(parse(batch))[0].transactions
+    expect(transaction).toMatchObject({
+      amount: -12500,
+      counterparty: { name: null, account: null, address: null, ultimate: null },
+      communication: null,
+      details: [],
+    })
+    expect(transaction.source).toMatchObject({ details: [{ transactions: [{}, {}] }] })
+  })
+
   it('maps a returned payment to its debtor', () => {
     expect(statement.transactions[1]).toMatchObject({
       amount: 20000,
