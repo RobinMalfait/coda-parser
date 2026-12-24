@@ -2,6 +2,8 @@
 // - NL: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/80b1b846f1-1764229574/standard-coda-nl_-2025.pdf
 // - EN: https://febelfin.be/media/pages/publicaties/2023/febelfin-standaarden-voor-online-bankieren/5d601609cd-1754302976/standard-coda-2.7-en.pdf
 
+import { isoDate } from '@robinmalfait/bank-statement-core'
+
 type Line = { line: string; lineNumber: number }
 
 export type Statement = ReturnType<typeof parseStatement>
@@ -1866,22 +1868,21 @@ function parseDate(input: string) {
   let day = stream.take(2)
   let month = stream.take(2)
   let year = input.length === 8 ? stream.take(4) : `${CENTURY}${stream.take(2)}`
-  let date = `${year}-${month}-${day}`
   let time = input.length === 10 ? `T${stream.take(2)}:${stream.take(2)}` : ''
-
-  // Day 0 of the next month is the last day of this month
-  let lastDay = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
   if (
+    !(input.length === 6 || input.length === 8 || input.length === 10) ||
     !isDigits(input) ||
-    !(month >= '01' && month <= '12') ||
-    !(day >= '01' && Number(day) <= lastDay) ||
     time > 'T23:59' ||
     time.slice(4) > '59'
   ) {
     throw new Error(`Expected a date, got "${input}"`)
   }
 
-  return date + time
+  try {
+    return isoDate(Number(year), Number(month), Number(day)) + time
+  } catch (error) {
+    throw new Error(`Expected a date, got "${input}"`, { cause: error })
+  }
 }
 
 // Reads consecutive zones of a fixed length
