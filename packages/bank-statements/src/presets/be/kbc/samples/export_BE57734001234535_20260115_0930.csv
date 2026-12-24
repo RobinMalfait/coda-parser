@@ -1,0 +1,4 @@
+Rekeningnummer;Rubrieknaam;Naam;Munt;Afschriftnummer;Datum;Omschrijving;Valuta;Bedrag;Saldo;credit;debet;rekeningnummer tegenpartij;BIC tegenpartij;Naam tegenpartij;Adres tegenpartij;gestructureerde mededeling;Vrije mededeling
+BE57734001234535;Zichtrekening;AN JANSSENS;EUR;  02026003;14/01/2026;BETALING VIA BANCONTACT              14-01 BAKKERIJ DE KORENAAR LEUVEN;14/01/2026;-12,40;3.087,60;;-12,40;              ;;;;                                   ;
+BE57734001234535;Zichtrekening;AN JANSSENS;EUR;  02026002;5/01/2026;EUROPESE OVERSCHRIJVING VAN          05-01;5/01/2026;2.650,00;3.100,00;2.650,00;;BE62 5100 0754 7061;GEBABEBB;Zonnebloem NV;Kerkstraat 1 1000 Brussel;                                   ;Loon december
+BE57734001234535;Zichtrekening;AN JANSSENS;EUR;  02026001;02/01/2026;EUROPESE DOMICILIERING               02-01;02/01/2026;-1.120,00;450,00;;-1.120,00;BE71 0961 2345 6769;GKCCBEBB;Energie Vlaanderen;;+++090/9337/55493+++;

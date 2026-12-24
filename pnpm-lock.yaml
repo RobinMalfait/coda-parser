@@ -233,6 +233,9 @@ importers:
 
   packages/bank-statements:
     dependencies:
+      '@robinmalfait/csv-parser':
+        specifier: workspace:^
+        version: link:../csv
       '@robinmalfait/mt940-parser':
         specifier: workspace:^
         version: link:../mt940

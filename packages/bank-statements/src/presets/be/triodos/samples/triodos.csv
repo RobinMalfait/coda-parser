@@ -1,0 +1,4 @@
+"Date","Account","Amount","CounterpartyAccount","BIC","CounterpartyName","Address","TransactionType","Communication","Balance"
+"14-01-2026","BE23523045678991","-12,40","","","Bakkerij De Korenaar","","Bancontact","BAKKERIJ DE KORENAAR LEUVEN 14-01-2026","3.087,60"
+"05-01-2026","BE23523045678991","2.650,00","BE62510007547061","GEBABEBB","Zonnebloem NV","Kerkstraat 1 1000 Brussel","SCT","Loon december","3.100,00"
+"02-01-2026","BE23523045678991","-1.120,00","BE71096123456769","GKCCBEBB","Energie Vlaanderen","","SDD","+++090/9337/55493+++","450,00"

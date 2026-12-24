@@ -1,0 +1,4 @@
+Rekeningnummer;Naam van de rekening;Rekening tegenpartij;Omzetnummer;Boekingsdatum;Valutadatum;Bedrag;Munteenheid;Omschrijving;Detail van de omzet;Bericht
+BE35 3101 2345 6737;AN JANSSENS;;3;14/01/2026;14/01/2026;-12,40;EUR;Betaling met debetkaart;Bancontact betaling Bakkerij De Korenaar Leuven 14/01/2026 kaart 1234 XXXX XXXX 5678;
+BE35 3101 2345 6737;AN JANSSENS;BE62 5100 0754 7061;2;05/01/2026;05/01/2026;2.650,00;EUR;Overschrijving in euro;Van Zonnebloem NV Kerkstraat 1 1000 Brussel;Loon december
+BE35 3101 2345 6737;AN JANSSENS;BE71 0961 2345 6769;1;02/01/2026;02/01/2026;-1.120,00;EUR;Europese domiciliëring;Energie Vlaanderen schuldeiser BE12ZZZ0123456789 mandaat 12345;+++090/9337/55493+++

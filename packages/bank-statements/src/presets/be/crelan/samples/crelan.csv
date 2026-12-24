@@ -1,0 +1,4 @@
+Date;Montant;Solde apres operation;Devise;Contrepartie;Compte contrepartie;Type d'operation;Communication;Compte donneur d'ordre
+14/01/2026;-12.40;3087.60;EUR;BOULANGERIE DU PARC NAMUR;;Paiement Bancontact;BOULANGERIE DU PARC 14-01-2026 08:12 NAMUR 4871 04XX XXXX 1234;BE33 8501 2345 6746
+05/01/2026;2650.00;3100.00;EUR;Zonnebloem NV;BE62 5100 0754 7061;Virement européen reçu;Salaire décembre;BE33 8501 2345 6746
+02/01/2026;-1120.00;450.00;EUR;Energie Wallonie;BE71 0961 2345 6769;Domiciliation européenne;+++090/9337/55493+++;BE33 8501 2345 6746
