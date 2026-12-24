@@ -41,6 +41,8 @@ communication.date // '2025-12-24T10:30', e.g. for card payments
 Expected a number, got "00000000000X000" on line 3
 ```
 
+This includes files that are incomplete: the number of records, the totals and the new balance have to match the movements.
+
 ### Browser
 
 There are no dependencies on Node, so this works in the browser as well:
@@ -71,7 +73,7 @@ import { parse, stringify } from 'coda-parser'
 let contents = stringify(parse(original))
 ```
 
-The trailer record (number of records and totals) is always calculated from the movements. Values that don't fit in the file throw an error. The new balance is written as-is, so update it yourself when you change movements.
+The trailer record (number of records and totals) is always calculated from the movements. Values that don't fit in the file throw an error. The new balance is not, so it throws when you change the movements without updating the new balance.
 
 The result contains the same data, but is not guaranteed to be identical to the original file: `parse` ignores padding, repeated spaces and empty records, so these can be different.
 

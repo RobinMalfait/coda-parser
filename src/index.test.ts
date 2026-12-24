@@ -7,22 +7,38 @@ import { readFile } from 'fs/promises'
 // Complete the given records with a default header, balances and trailer such that they form a valid
 // statement
 function statement(...records: string[]) {
-  let first = (type: string, fallback: string) =>
-    records.find((record) => record[0] === type) ?? fallback
+  let find = (type: string) => records.find((record) => record[0] === type)
+  let movements = records.filter((record) => record[0] === '2' || record[0] === '3')
+  let oldBalance = find('1')
+  let newBalance = find('8')
+
+  let signed = (zone: string) => Number(zone.slice(1)) * (zone[0] === '1' ? -1 : 1)
+  let zone = (amount: number) => (amount < 0 ? '1' : '0') + `${Math.abs(amount)}`.padStart(15, '0')
+
+  let amounts = movements
+    .filter((record) => /^21.{4}0000/.test(record))
+    .map((record) => signed(record.slice(31, 47)))
+  let sum = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0)
+
+  // Derive the balances from each other
+  let account =
+    oldBalance?.slice(5, 42) ?? newBalance?.slice(4, 41) ?? '001548226815 EUR0BE'.padEnd(37)
+  let old = oldBalance
+    ? signed(oldBalance.slice(42, 58))
+    : newBalance
+      ? signed(newBalance.slice(41, 57)) - sum(amounts)
+      : 4004100
 
   return [
-    first(
-      '0',
-      `0000024122520105${' '.repeat(18)}${'CODELICIOUS'.padEnd(26)}${'GEBABEBB'.padEnd(11)}09029308273 00000${' '.repeat(39)}2`
-    ),
-    first(
-      '1',
-      `10155001548226815 EUR0BE${' '.repeat(18)}0000000004004100241224${'CODELICIOUS'.padEnd(61)}255`
-    ),
-    ...records.filter((record) => record[0] === '2' || record[0] === '3'),
-    first('8', `8155001548226815 EUR0BE${' '.repeat(18)}0000000004004100241225${' '.repeat(64)}0`),
+    find('0') ??
+      `0000024122520105${' '.repeat(18)}${'CODELICIOUS'.padEnd(26)}${'GEBABEBB'.padEnd(11)}09029308273 00000${' '.repeat(39)}2`,
+    oldBalance ?? `10155${account}${zone(old)}241224${'CODELICIOUS'.padEnd(61)}255`,
+    ...movements,
+    newBalance ?? `8155${account}${zone(old + sum(amounts))}241225${' '.repeat(64)}0`,
     ...records.filter((record) => record[0] === '4'),
-    first('9', `9${' '.repeat(15)}000000${'0'.repeat(30)}${' '.repeat(75)}2`),
+    `9${' '.repeat(15)}${`${movements.length + 2}`.padStart(6, '0')}${[-1, 1]
+      .map((sign) => zone(sum(amounts.filter((amount) => amount * sign > 0))).slice(1))
+      .join('')}${' '.repeat(75)}2`,
   ].join('\n')
 }
 
@@ -385,7 +401,8 @@ it('should add information to the movement that precedes it', () => {
 it('should parse an empty file', () => {
   // An empty file consists of records 0, 1 and 9
   let lines = statement().split('\n')
-  let [result] = parse([lines[0], lines[1], lines[3]].join('\n'))
+  let trailer = lines[3].replace('000002', '000001')
+  let [result] = parse([lines[0], lines[1], trailer].join('\n'))
 
   expect(result.movements).toEqual([])
   expect(result.balance.old.balance).toBe(4004100)
@@ -509,7 +526,7 @@ it('should throw when records are missing, duplicated or in the wrong order', ()
 
 it('should allow sequence and detail numbers to start again after 9999', () => {
   let movement = (sequence: string) =>
-    `21${sequence}${' '.repeat(21)}0000000001767820251214001120000${' '.repeat(53)}25121421400 0`
+    `21${sequence}${' '.repeat(21)}0000000000000000251214001120000${' '.repeat(53)}25121421400 0`
   let information = `3199999999${' '.repeat(21)}001120000${' '.repeat(85)}0 0`
 
   let [{ movements }] = parse(
@@ -760,14 +777,14 @@ it.each([
 it('should parse unknown dates as `null`', () => {
   let zeros = (line: string, position: number) =>
     line.slice(0, position - 1) + '000000' + line.slice(position + 5)
-  let [header, oldBalance, newBalance, trailer] = statement().split('\n')
   let movement = `2100010000${' '.repeat(21)}0000000001767820251214001500000${' '.repeat(53)}25121421400 0`
+  let [header, oldBalance, record, newBalance, trailer] = statement(movement).split('\n')
 
   let [{ balance, movements }] = parse(
     [
       header,
       zeros(oldBalance, 59),
-      zeros(zeros(movement, 48), 116),
+      zeros(zeros(record, 48), 116),
       zeros(newBalance, 58),
       trailer,
     ].join('\n')
@@ -1094,29 +1111,80 @@ it('should describe categories that cover multiple fees as a string', () => {
 })
 
 it('should parse the trailer', () => {
+  let movement = (sequence: string, sign: string, amount: string) =>
+    `21${sequence}${' '.repeat(21)}${sign}${amount.padStart(15, '0')}25121400150000${'0'.padEnd(54)}25121421400 0`
+
   expect(
     parse(
       statement(
-        '9               000015000000016837520000000003967220                                                                           1'
+        movement('00010000', '1', '9680'),
+        movement('00010001', '1', '9680'), // Already included in the total
+        movement('00020000', '1', '20'),
+        movement('00030000', '0', '500')
       )
     )[0].trailer
-  ).toMatchInlineSnapshot(`
-    {
-      "credit_amount": 3967220,
-      "debit_amount": 16837520,
-      "number_of_records": 15,
-    }
-  `)
+  ).toEqual({
+    // The old balance, movements and new balance
+    number_of_records: 6,
+    debit_amount: 9_700,
+    credit_amount: 500,
+  })
+})
+
+it('should throw when the totals do not add up', () => {
+  let lines = statement(
+    `2100010000${' '.repeat(21)}0000000000009680251214001120000${' '.repeat(53)}25121421400 0`
+  ).split('\n')
+  let error = (line: number, position: number, value: string) =>
+    expect(() =>
+      parse(
+        lines
+          .map((contents, i) =>
+            i === line - 1
+              ? contents.slice(0, position - 1) +
+                value +
+                contents.slice(position - 1 + value.length)
+              : contents
+          )
+          .join('\n')
+      )
+    )
+
+  error(1, 1, '0').not.toThrow()
+  error(5, 17, '000004').toThrow('Expected the number of records to be 4, got 3 on line 5')
+  error(5, 23, '000000000000001').toThrow(
+    'Expected the total debit amount to be 1, got 0 on line 5'
+  )
+  error(5, 38, '000000000000001').toThrow(
+    'Expected the total credit amount to be 1, got 9680 on line 5'
+  )
+  error(4, 43, '000000000000001').toThrow('Expected the new balance to be 4013780, got 1')
+  error(4, 5, '999').toThrow('Expected the same account as the old balance on line 4')
+})
+
+it('should parse a separate application, where the balances are always zero', () => {
+  let movement = `2100010000${' '.repeat(21)}0000000000009680251214001120000${' '.repeat(53)}25121421400 0`
+  let account = '001548226815 EUR0BE'.padEnd(37)
+  let file = (code: string) =>
+    statement(
+      `0000024122520105${' '.repeat(55)}09029308273 ${code}${' '.repeat(39)}2`,
+      `10155${account}${'0'.repeat(16)}241224${' '.repeat(61)}255`,
+      movement,
+      `8000${account}${'0'.repeat(16)}241225${' '.repeat(64)}0`
+    )
+
+  expect(parse(file('00001'))[0].movements).toHaveLength(1)
+  expect(() => parse(file('00000'))).toThrow('Expected the new balance to be 9680, got 0')
 })
 
 // Sample 4 is not included because it is corrupt: some of its columns are shifted
 it.each([
   { file: 'sample1.cod', movements: 4, details: 0, information: 4, old: 17752120, new: 17832120 },
-  { file: 'sample2.cod', movements: 1, details: 2, information: 9, old: 25846000, new: 23154685 },
-  { file: 'sample3.cod', movements: 1, details: 2, information: 0, old: 99999990, new: 99999990 },
-  { file: 'sample5.cod', movements: 3, details: 0, information: 2, old: 4004100, new: -500012100 },
-  { file: 'sample6.cod', movements: 3, details: 0, information: 2, old: 4004100, new: -500012100 },
-  { file: 'sample7.cod', movements: 1, details: 3, information: 4, old: 17752120, new: 17832120 },
+  { file: 'sample2.cod', movements: 1, details: 2, information: 9, old: 25846000, new: 25836320 },
+  { file: 'sample3.cod', movements: 1, details: 2, information: 0, old: 99999990, new: 99187300 },
+  { file: 'sample5.cod', movements: 3, details: 0, information: 2, old: 4004100, new: 10307560 },
+  { file: 'sample6.cod', movements: 3, details: 0, information: 2, old: 4004100, new: 7771917 },
+  { file: 'sample7.cod', movements: 1, details: 3, information: 4, old: 17752120, new: 17677120 },
   { file: 'sample8.cod', movements: 2, details: 0, information: 0, old: 1293450, new: 648560 },
 ])('should parse $file', async ({ file, ...expected }) => {
   let contents = await readFile(path.resolve(__dirname, 'samples', file), 'utf8')
@@ -1140,11 +1208,15 @@ it.each([
 
 it.each([1, 2, 3, 5, 6, 7, 8])('should stringify sample%d.cod without losing data', async (i) => {
   let contents = await readFile(new URL(`./samples/sample${i}.cod`, import.meta.url), 'utf8')
-  let withoutTrailer = ({ trailer, ...statement }: Statement) => statement
 
-  // Not every sample has a correct trailer, but `stringify` always calculates it
-  expect(parse(stringify(parse(contents))).map(withoutTrailer)).toEqual(
-    parse(contents).map(withoutTrailer)
+  // `stringify` skips empty records, therefore the number of records can be different
+  let withoutCount = ({ trailer: { number_of_records, ...trailer }, ...statement }: Statement) => ({
+    ...statement,
+    trailer,
+  })
+
+  expect(parse(stringify(parse(contents))).map(withoutCount)).toEqual(
+    parse(contents).map(withoutCount)
   )
 })
 
@@ -1154,6 +1226,9 @@ it('should calculate the trailer when stringifying', () => {
   let [result] = parse(statement(movement('0001', '1', '9680'), movement('0002', '0', '500')))
 
   result.movements[0].amount = -10_000
+  expect(() => stringify([result])).toThrow('Expected the new balance to be')
+
+  result.balance.new!.balance = result.balance.old.balance - 10_000 + 500
 
   expect(parse(stringify([result]))[0].trailer).toEqual({
     number_of_records: 4,
