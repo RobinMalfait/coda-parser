@@ -75,6 +75,17 @@ describe('parse', () => {
     ])
   })
 
+  it('reads lines that end with a carriage return alone', () => {
+    let csv = 'Datum;Bedrag;Info\r01/02/2026;1,50;"Say\rhi"\r02/02/2026;2;\r'
+
+    let { transactions } = parse(csv, options)
+
+    expect(transactions.map(({ line, cells }) => ({ line, cells }))).toEqual([
+      { line: 2, cells: ['01/02/2026', '1,50', 'Say\rhi'] },
+      { line: 4, cells: ['02/02/2026', '2', ''] },
+    ])
+  })
+
   it('finds the header below the lines a bank writes above it', () => {
     let csv = 'Laatste saldo;1.234,56 EUR\n;\nDatum;Bedrag\n01/02/2026;1\n'
 
@@ -144,7 +155,14 @@ describe('parse', () => {
       'Datum;Bedrag\n01/02/2026;"1"2\n',
       'Expected a delimiter or the end of the line after a quoted field, got "2" on line 2',
     ],
-    ['Datum;Bedrag\r01/02/2026;1\n', 'Expected a line feed after a carriage return on line 1'],
+    [
+      'Datum;Bedrag\n01/02/2026;1\r02/02/2026;1\n',
+      'Expected a line feed after a carriage return on line 2',
+    ],
+    [
+      'Datum;Bedrag\r01/02/2026;1\r\n',
+      'Expected a carriage return without a line feed to end line 2, like the lines before it',
+    ],
     ['Date;Bedrag\n01/02/2026;1\n', 'Expected a header with the columns "Datum", "Bedrag"'],
     ['Datum;Bedrag;Datum\n', 'Expected one column "Datum", got several on line 1'],
   ])('throws on %j', (csv, message) => {

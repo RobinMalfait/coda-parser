@@ -55,7 +55,9 @@ export type Row = { line: number; cells: string[] }
 //
 // - A field in double quotes can hold the delimiter, line breaks, and `""` for a quote.
 // - A field without quotes can't hold a quote.
-// - Lines end with CRLF, or with LF as most tools write them.
+// - Lines end with CRLF, with LF as most tools write them, or with CR alone as some banks export.
+//   A file that ends its first line with CR alone ends every line that way, because a CR in a file
+//   of LF or CRLF lines, or an LF in a file of CR lines, is more likely damage than a line break.
 //
 // `line` is the 1-based line a row starts on, since a quoted field can span several lines.
 export function readRows(text: string, delimiter: Delimiter, limit = Infinity): Row[] {
@@ -63,6 +65,7 @@ export function readRows(text: string, delimiter: Delimiter, limit = Infinity): 
   let separator = delimiter.charCodeAt(0)
   let line = 1
   let i = 0
+  let crOnly: boolean | null = null
 
   while (i < text.length && rows.length < limit) {
     let start = line
@@ -85,7 +88,9 @@ export function readRows(text: string, delimiter: Delimiter, limit = Infinity): 
             from = i
             continue
           }
-          if (code === LF) line++
+          if (code === LF || (code === CR && crOnly !== false && text.charCodeAt(i + 1) !== LF)) {
+            line++
+          }
           i++
         }
         cells.push(value + text.slice(from, i++))
@@ -115,13 +120,19 @@ export function readRows(text: string, delimiter: Delimiter, limit = Infinity): 
       i++
     }
 
-    if (text.charCodeAt(i) === CR) {
-      if (text.charCodeAt(i + 1) !== LF) {
+    if (i < text.length) {
+      let cr = text.charCodeAt(i) === CR && text.charCodeAt(i + 1) !== LF
+      crOnly ??= cr
+      if (cr && !crOnly) {
         throw new Error(`Expected a line feed after a carriage return on line ${line}`)
       }
-      i++
+      if (!cr && crOnly) {
+        throw new Error(
+          `Expected a carriage return without a line feed to end line ${line}, like the lines before it`
+        )
+      }
+      i += text.charCodeAt(i) === CR && !cr ? 2 : 1
     }
-    if (text.charCodeAt(i) === LF) i++
     line++
 
     rows.push({ line: start, cells })

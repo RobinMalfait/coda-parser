@@ -69,3 +69,13 @@ it('reads an export', () => {
     },
   ])
 })
+
+// A real export ended every line with a carriage return alone
+it('reads an export whose lines end with a carriage return', () => {
+  let file = readFileSync(
+    new URL('./samples/export_BE57734001234535_20260115_0930.csv', import.meta.url),
+    'latin1'
+  )
+
+  expect(parse(file.replaceAll('\n', '\r'), csv.options)).toEqual(parse(file, csv.options))
+})

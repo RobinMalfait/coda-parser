@@ -21,14 +21,18 @@ function write(rows: string[][], delimiter: string, quoteAll: boolean[], newline
   return lines.join(newline) + newline
 }
 
-// The 1-based line each row starts on, counted from what was written
+// The 1-based line each row starts on, counted from what was written. In a file of CR lines, a CR,
+// an LF and a CRLF in a quoted field each start a line, and in the others only an LF does.
 function startLines(text: string, newline: string, rows: number) {
   let lines = [1]
   let line = 1
   let quoted = false
-  for (let char of text) {
+  for (let i = 0; i < text.length; i++) {
+    let char = text[i]
     if (char === '"') quoted = !quoted
-    if (char === '\n') {
+    let isBreak =
+      newline === '\r' ? char === '\n' || (char === '\r' && text[i + 1] !== '\n') : char === '\n'
+    if (isBreak) {
       line++
       if (!quoted) lines.push(line)
     }
@@ -37,7 +41,7 @@ function startLines(text: string, newline: string, rows: number) {
 }
 
 let delimiter = fc.constantFrom<Options['delimiter']>(';', ',', '\t', '|')
-let newline = fc.constantFrom('\n', '\r\n')
+let newline = fc.constantFrom('\n', '\r\n', '\r')
 
 let date = fc
   .date({ min: new Date('1000-01-01'), max: new Date('9999-12-31'), noInvalidDate: true })

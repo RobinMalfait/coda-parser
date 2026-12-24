@@ -19,9 +19,10 @@ transactions[0].booking_date // '2026-01-14'
 as Windows-1252 otherwise, which older Belgian exports use. A byte order mark is left out.
 
 The file is read as [RFC 4180](./resources/rfc4180.txt) describes it, with any of
-`;`, `,`, tab or `|` as delimiter, and lines ending in CRLF or LF. The header is the first row that
-has every column `columns` names, so the lines some banks write above it end up in `preamble`.
-Every field of a row is in its `cells`, also those of columns that `columns` doesn't name.
+`;`, `,`, tab or `|` as delimiter, and lines ending in CRLF, LF or a CR alone, as KBC exports them.
+A file whose first line ends with a CR alone has to end every line that way. The header is the
+first row that has every column `columns` names, so the lines some banks write above it end up in
+`preamble`. Every field of a row is in its `cells`, also those of columns that `columns` doesn't name.
 
 The parser throws instead of guessing: on a date or an amount it can't read, a row with a different
 number of fields than the header, or a quote where RFC 4180 doesn't allow one. The error says the
@@ -94,6 +95,6 @@ header aren't supported.
 
 [RFC 4180](./resources/rfc4180.txt), from the [RFC Editor](https://www.rfc-editor.org/rfc/rfc4180),
 whose distribution is unlimited. It describes CSV with a comma and CRLF. Bank exports also use `;`,
-tab or `|`, and LF, which the parser reads the same way. Banks don't publish the columns of their
-exports, so those are in the presets of `@robinmalfait/bank-statements`, each with where its columns
-come from.
+tab or `|`, and LF or CR, which the parser reads the same way. Banks don't publish the columns of
+their exports, so those are in the presets of `@robinmalfait/bank-statements`, each with where its
+columns come from.
