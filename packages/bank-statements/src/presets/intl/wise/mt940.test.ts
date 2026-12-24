@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parse } from './mt940.ts'
+import { parse, toStatements } from './mt940.ts'
 
 // Unverified: this follows the layout of one Wise export that an open source project anonymized,
 // with made-up accounts and amounts. Replace it with an anonymized export once someone shares one.
@@ -69,5 +69,21 @@ describe('Wise MT940 (unverified)', () => {
     expect(() => parse(file.replace('/EXCH/43,5034/', 'Top-up'))).toThrow(
       'Expected /EXCH/…/, got "Top-up" in transaction 2 of statement 1'
     )
+  })
+
+  it('should map to the shared statements, with the Wise ids as the bank references', () => {
+    let [statement] = toStatements(parse(file))
+
+    expect(statement.account).toEqual({
+      number: 'GB31TRWI23145600000001',
+      iban: 'GB31TRWI23145600000001',
+      bic: null,
+      currency: 'JPY',
+    })
+    expect(statement.transactions.map(({ bank_reference }) => bank_reference)).toEqual([
+      'CARD-3802617048',
+      'TRANSFER-2134191896',
+      'TRANSFER-2081544402',
+    ])
   })
 })

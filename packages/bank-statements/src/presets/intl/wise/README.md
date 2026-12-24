@@ -12,3 +12,5 @@ Wise exports PDF, CSV, XLSX, MT940, QIF and CAMT.053 (version 10) from the [webs
 - Every statement line is `FMSC` with `NONREF`, without entry date, followed by the id that Wise's CSV export has as well: `CARD-3802617048` or `TRANSFER-2134191896`.
 - `:86:` is only there for conversions, with the exchange rate: `/EXCH/43,5034/`. Merchants and counterparties aren't in the file.
 - With "fees shown separately", fees are their own statement lines. No sample has shown this yet.
+
+`toStatements` maps the statements to the shared types, with the Wise id of each transaction as its bank reference.

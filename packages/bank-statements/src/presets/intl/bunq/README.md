@@ -12,3 +12,5 @@ bunq exports PDF, CSV and MT940 from the app and from [bunq Web](https://help.bu
 - Statement lines have no bank reference, only `NONREF`. Card payments have an entry date before their value date.
 - `:86:` uses the code words `/IBAN/` (transfers only), `/NAME/` and `/REMI/`. A card payment in another currency adds the original amount and the rate on the next line: `17.98 USD, 1 USD = 0.98109 EUR`.
 - Some `:86:` fields are followed by an empty line, and their lines are longer than the 65 characters the specification allows.
+
+`toStatements` maps the statements to the shared types: `/NAME/` and `/IBAN/` are the counterparty, whose IBAN is only filled in when its check digits are right, `/REMI/` is the communication, and the original amount is the instructed amount.

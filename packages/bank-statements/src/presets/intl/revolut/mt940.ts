@@ -1,4 +1,5 @@
-import { parse as parseMT940 } from '@robinmalfait/mt940-parser'
+import { isValidIban, normalizeIban } from '@robinmalfait/bank-statement-core'
+import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
 import { consistsOf, isDigit, update } from '../../read.ts'
 
 export const bank = { name: 'Revolut', bic: ['REVOLT21'] }
@@ -28,6 +29,29 @@ export function parse(contents: string) {
       ),
     })
   )
+}
+
+// Fills in the counterparty from subfields 32 (name) and 38 (IBAN). Only the sources in the README say
+// that's what they hold, so the IBAN is only used when its check digits are right.
+export function toStatements(statements: ReturnType<typeof parse>) {
+  // The statements are new objects that `toMT940Statements` just created, so they can be updated in
+  // place
+  return toMT940Statements(statements).map((statement) => {
+    for (let transaction of statement.transactions) {
+      let { subfields } = transaction.source
+      let name = subfields.find(({ code }) => code === '32')?.value
+      let account = subfields.find(({ code }) => code === '38')?.value
+
+      transaction.counterparty.name = name || null
+      if (account !== undefined) {
+        let iban = normalizeIban(account)
+        if (isValidIban(iban)) {
+          transaction.counterparty.account = { number: account, iban, bic: null, currency: null }
+        }
+      }
+    }
+    return statement
+  })
 }
 
 function parseSubfields(information: string | null, where: string) {

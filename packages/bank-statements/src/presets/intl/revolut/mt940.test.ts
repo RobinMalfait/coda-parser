@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parse } from './mt940.ts'
+import { parse, toStatements } from './mt940.ts'
 
 // Unverified: this follows the layout of a test in an open source project and the description of a
 // commercial Odoo module, not a real export. Replace it with an anonymized export once someone shares
@@ -57,5 +57,47 @@ describe('Revolut MT940 (unverified)', () => {
     expect(() => parse(file.replace('^20FORUM GDANSK', 'FORUM GDANSK'))).toThrow(
       'Expected subfields such as ^20…, got "FORUM GDANSK\\n^22/OCMT/PLN 55.00/RATE/4.40\\n^23MASTERCARD 516760XXXXXX8298" in transaction 1 of statement 1'
     )
+  })
+
+  it('should map to the shared statements, with the counterparty of subfields 32 and 38', () => {
+    let transfer = file.replace(
+      '^23MASTERCARD 516760XXXXXX8298',
+      '^32Jan Kowalski\n^38PL61 1090 1014 0000 0712 1981 2874'
+    )
+    let [{ account, transactions }] = toStatements(parse(transfer))
+
+    expect(account).toEqual({
+      number: 'LT98325000000000000001',
+      iban: 'LT98325000000000000001',
+      bic: null,
+      currency: 'EUR',
+    })
+    expect(transactions[0].counterparty).toEqual({
+      name: 'Jan Kowalski',
+      account: {
+        number: 'PL61 1090 1014 0000 0712 1981 2874',
+        iban: 'PL61109010140000071219812874',
+        bic: null,
+        currency: null,
+      },
+      address: null,
+      ultimate: null,
+    })
+  })
+
+  it('should leave out an account in subfield 38 that is not an IBAN', () => {
+    let transfer = file.replace(
+      '^23MASTERCARD 516760XXXXXX8298',
+      '^32Jan Kowalski\n^38PL61109010140000071219812875'
+    )
+    let [{ transactions }] = toStatements(parse(transfer))
+
+    expect(transactions[0].counterparty).toMatchObject({ name: 'Jan Kowalski', account: null })
+  })
+
+  it('should leave the counterparty empty without subfields 32 and 38', () => {
+    let [{ transactions }] = toStatements(parse(file))
+
+    expect(transactions[0].counterparty).toMatchObject({ name: null, account: null })
   })
 })
