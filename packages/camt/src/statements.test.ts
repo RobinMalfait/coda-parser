@@ -332,6 +332,51 @@ describe('maps version 08', () => {
   })
 })
 
+describe('checks that the balances add up', () => {
+  // -100.00 + -12.50 + 20.00 is -92.50, without the pending entry
+  let closing = (amount: string, creditDebit: string, currency = 'CHF') =>
+    VERSION_08.replace('<Sts><Prtry>BOOKED</Prtry></Sts>', '<Sts><Cd>INFO</Cd></Sts>').replace(
+      '<Ntry>',
+      `<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="${currency}">${amount}</Amt><CdtDbtInd>${creditDebit}</CdtDbtInd><Dt><Dt>2026-12-24</Dt></Dt></Bal><Ntry>`
+    )
+
+  it('accepts a closing balance that the booked entries add up to', () => {
+    let [statement] = toStatements(parse(closing('92.50', 'DBIT')))
+    expect(statement.closing_balance).toEqual({
+      amount: -92500,
+      currency: 'CHF',
+      date: '2026-12-24',
+    })
+  })
+
+  it('throws when they don’t', () => {
+    expect(() => toStatements(parse(closing('92.50', 'CRDT')))).toThrowError(
+      new Error(
+        'Expected a closing balance of -92.500, got 92.500 in Document/BkToCstmrStmt/Stmt[1]'
+      )
+    )
+  })
+
+  it.each([
+    ['the closing balance is in another currency', closing('92.50', 'CRDT', 'EUR')],
+    // Its status doesn't say whether it was booked
+    [
+      'an entry has a proprietary status',
+      closing('92.50', 'CRDT').replace('<Cd>INFO</Cd>', '<Prtry>BOOKED</Prtry>'),
+    ],
+    // A page has only some of the entries
+    [
+      'the statement is one page of several',
+      closing('92.50', 'CRDT').replace(
+        '<Id>STMT-1</Id>',
+        '<Id>STMT-1</Id><StmtPgntn><PgNb>1</PgNb><LastPgInd>false</LastPgInd></StmtPgntn>'
+      ),
+    ],
+  ])('skips the check when %s', (_, xml) => {
+    expect(() => toStatements(parse(xml))).not.toThrow()
+  })
+})
+
 describe('maps communications', () => {
   function communication(issuer: string | null, reference: string) {
     let xml = VERSION_08.replace(
