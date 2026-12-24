@@ -5,6 +5,8 @@
   "description": "Read bank statement exports and detect their format and bank",
   "type": "module",
   "scripts": {
+    "test": "vitest run",
+    "tdd": "vitest watch",
     "typecheck": "tsc --noEmit"
   },
   "author": "Robin Malfait",
@@ -13,5 +15,8 @@
     "type": "git",
     "url": "git+https://github.com/RobinMalfait/bank-statements.git",
     "directory": "packages/bank-statements"
+  },
+  "dependencies": {
+    "@robinmalfait/mt940-parser": "workspace:^"
   }
 }
