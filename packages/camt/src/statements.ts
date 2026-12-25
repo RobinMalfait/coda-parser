@@ -1,6 +1,6 @@
-// Maps a camt.053 message to the shared statements of `bank-statement-core`. Every statement keeps
-// its own record in `source`, and every transaction its entry or, for the parts of a batch, its
-// transaction details.
+// Maps a camt.053 or camt.052 message to the shared statements of `bank-statement-core`. Every
+// statement or report keeps its own record in `source`, and every transaction its entry or, for the
+// parts of a batch, its transaction details.
 
 import {
   isValidCreditorReference,
@@ -32,7 +32,12 @@ type BankTransactionCode = Entry['bank_transaction_code']
 type Source = Entry | TransactionDetails
 
 export function toStatements(message: Message): Statement<CamtStatement, Source>[] {
-  return message.statements.map((statement, i) => {
+  let [records, path] =
+    message.type === 'statement'
+      ? [message.statements, 'Document/BkToCstmrStmt/Stmt']
+      : [message.reports, 'Document/BkToCstmrAcctRpt/Rpt']
+
+  return records.map((statement, i) => {
     let transactions: Transaction<Source>[] = []
     for (let entry of statement.entries) {
       // BOOK, PDNG or INFO. Only booked entries add up to the closing balance, so the others stay
@@ -42,13 +47,16 @@ export function toStatements(message: Message): Statement<CamtStatement, Source>
       }
     }
 
-    // The opening balance is OPBD, or the closing balance of the previous statement, PRCD
+    // The opening balance is OPBD, or the closing balance of the previous statement, PRCD. A
+    // report's interim balances, ITBD and ITAV, aren't a closing balance: Swiss banks count pending
+    // entries in them, and a report of the entries since the previous report has one at either end.
+    // So a report with only interim balances has neither, and isn't checked.
     let opening = toBalance(
       findBalance(statement.balances, 'OPBD') ?? findBalance(statement.balances, 'PRCD')
     )
     let closing = toBalance(findBalance(statement.balances, 'CLBD'))
     if (isComplete(message, statement)) {
-      checkBalances(opening, transactions, closing, `Document/BkToCstmrStmt/Stmt[${i + 1}]`)
+      checkBalances(opening, transactions, closing, `${path}[${i + 1}]`)
     }
 
     return {

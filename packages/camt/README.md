@@ -1,22 +1,36 @@
 # CAMT parser
 
-Not released yet. This package parses ISO 20022 bank-to-customer statements, camt.053, into the
-fields their specification has.
+Not released yet. This package parses ISO 20022 bank-to-customer statements, camt.053, and account
+reports, camt.052, into the fields their specification has.
 
 ```ts
 import { parse } from '@robinmalfait/camt-parser'
 
 let message = parse(xml)
+message.type // 'statement'
 message.version // 'camt.053.001.02'
 message.statements[0].entries[0].amount // { value: 8850, currency: 'EUR' }
 ```
 
 It reads `camt.053.001.02`, which Belgian banks send according to the
 [Febelfin guidelines](https://febelfin.be/nl/publicaties/2023/febelfin-standaarden-voor-online-bankieren),
-as well as `camt.053.001.08` and the versions in between. Elements are read by their name, with or
-without a namespace or a prefix. Amounts are whole numbers in thousandths, and a statement whose
-summary doesn't match its entries throws. That includes the totals per bank transaction code,
-except a forecast and totals for a date, which don't say which entries they count.
+as well as `camt.053.001.08` and the versions in between, and camt.052 from version 02 to 08.
+Elements are read by their name, with or without a namespace or a prefix. Amounts are whole numbers
+in thousandths, and a statement whose summary doesn't match its entries throws. That includes the
+totals per bank transaction code, except a forecast and totals for a date, which don't say which
+entries they count.
+
+A camt.052 report is what a bank sends during the day, or a PSD2 API returns as XML. It has the
+elements of a statement, with `Rpt` for `Stmt` and `Report` for `Statement` in their names, such as
+`RptPgntn` and `AddtlRptInf`, and its balances are optional. So a report has `type: 'report'`, and
+its `reports` have the fields of a statement:
+
+```ts
+let message = parse(report)
+message.type // 'report'
+message.version // 'camt.052.001.08'
+message.reports[0].balances // [], or interim balances such as ITBD
+```
 
 Nothing in a file is lost. The message, every statement, entry and transaction details have an
 `unread` list with the elements in them that no field reads, such as a securities account or the
@@ -34,9 +48,9 @@ remittance information and cash deposits have fields of their own.
 The XML is read with a reader of our own in `src/xml.ts`, which refuses any `<!DOCTYPE>` and
 elements nested more than 256 deep.
 
-`sniff` tells whether a text looks like a camt.053 message, without parsing it: its first two
-elements are `Document` and `BkToCstmrStmt`, with or without a prefix or a namespace, in the first
-4 KB.
+`sniff` tells whether a text looks like a camt.053 or camt.052 message, without parsing it: its
+first two elements are `Document` and `BkToCstmrStmt` or `BkToCstmrAcctRpt`, with or without a prefix
+or a namespace, in the first 4 KB.
 
 ```ts
 import { sniff } from '@robinmalfait/camt-parser'
@@ -45,7 +59,7 @@ sniff(contents) // true
 ```
 
 `toStatements` maps a message to the statements of `@robinmalfait/bank-statement-core`, the same
-shape every parser in this repository returns:
+shape every parser in this repository returns, one for each statement or report:
 
 ```ts
 import { parse, toStatements } from '@robinmalfait/camt-parser'
@@ -58,10 +72,14 @@ statement.transactions[0].counterparty.name // 'HOTEL RESERVATION'
 
 - Only booked entries (`Sts` `BOOK`) become transactions, because only those add up to the closing
   balance. The others stay in `source`.
-- The opening balance is `OPBD`, or `PRCD` without one, and the closing balance is `CLBD`.
+- The opening balance is `OPBD`, or `PRCD` without one, and the closing balance is `CLBD`, in a
+  report too. A report's interim balances, `ITBD` and `ITAV`, are neither: Swiss banks count pending
+  entries in them, and a report of the entries since the previous report has one at either end. A
+  report with only interim balances has neither balance, and stays in `source`.
 - The opening balance and the booked entries add up to the closing balance, otherwise
-  `toStatements` throws. A statement whose balances and entries aren't all in one currency, that
-  is one page of several, or that has an entry with a proprietary status isn't checked.
+  `toStatements` throws. A statement or report without both, whose balances and entries aren't all
+  in one currency, that is one page of several, or that has an entry with a proprietary status
+  isn't checked.
 - The counterparty is the creditor when money goes out and the debtor when it comes in. A reversal
   (`RvslInd`) turns this around, because its original operation went the other way.
 - An entry with one `TxDtls` takes its details. An entry with more is a batch, and each `TxDtls`
@@ -77,7 +95,8 @@ statement.transactions[0].counterparty.name // 'HOTEL RESERVATION'
 
 Copies in `resources/`, kept where their terms allow it:
 
-- `camt.053.001.02.xsd` and `camt.053.001.08.xsd`: the ISO 20022 schemas
+- `camt.053.001.02.xsd`, `camt.053.001.08.xsd`, `camt.052.001.02.xsd` and `camt.052.001.08.xsd`:
+  the ISO 20022 schemas, as genkgo/camt keeps them
 - `ISO20022_MDRPart2_BankToCustomerCashManagement_2018_2019_v1_0.pdf`: the ISO 20022 Message
   Definition Report that defines camt.053.001.08
 - `xml-1.0-fifth-edition.html`: [Extensible Markup Language (XML) 1.0 (Fifth Edition)](https://www.w3.org/TR/xml/),
@@ -106,8 +125,9 @@ Specifications that may not be redistributed, or are too large to keep here:
 
 Test data:
 
-- `src/samples/genkgo/`: the camt.053 samples of [genkgo/camt](https://github.com/genkgo/camt)
-  (MIT), with what that parser reads from them
+- `src/samples/genkgo/`: the camt.053 and camt.052 samples of [genkgo/camt](https://github.com/genkgo/camt)
+  (MIT), with what that parser reads from them. Its camt.052 version 01 sample is left out, because
+  version 01 has other elements, such as `BkToCstmrAcctRptV01`, and isn't read.
 - `src/samples/febelfin.xml`: the examples of the Febelfin guideline as one statement
 - `src/samples/w3c.json`: the cases of the [W3C XML Conformance Test Suite](https://www.w3.org/XML/Test/)
   ([xmlts20130923.tar.gz](https://www.w3.org/XML/Test/xmlts20130923.tar.gz)) that `scripts/w3c.ts` picks

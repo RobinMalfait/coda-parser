@@ -15,9 +15,35 @@ function value(name: string, text: string, attributes = '') {
 function escape(text: string) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
+
+// The statements of a camt.053 message, or the reports of a camt.052 one
+function records(xml: string) {
+  let message = parse(xml)
+  return message.type === 'statement' ? message.statements : message.reports
+}
+
 let optional = <T>(arbitrary: fc.Arbitrary<T>) => fc.option(arbitrary, { nil: null })
 
 type Version = '02' | '08'
+type Type = 'statement' | 'report'
+
+// camt.052 has the elements of camt.053 under other names, and a report may leave its balances out
+const NAMES = {
+  statement: {
+    message: 'camt.053',
+    root: 'BkToCstmrStmt',
+    record: 'Stmt',
+    information: 'AddtlStmtInf',
+    balances: 1,
+  },
+  report: {
+    message: 'camt.052',
+    root: 'BkToCstmrAcctRpt',
+    record: 'Rpt',
+    information: 'AddtlRptInf',
+    balances: 0,
+  },
+} as const
 
 // Max35Text and Max140Text, with characters that need escaping. White space around text is part
 // of it, but text of only white space isn't allowed.
@@ -422,7 +448,8 @@ function entry(version: Version) {
 
 let BALANCE_TYPES = ['OPBD', 'CLBD', 'PRCD', 'ITBD', 'OPAV', 'CLAV', 'FWAV', 'ITAV', 'INFO', 'XPCD']
 
-function statement(version: Version) {
+function statement(version: Version, type: Type) {
+  let names = NAMES[type]
   return fc
     .record({
       id: text(35),
@@ -441,7 +468,7 @@ function statement(version: Version) {
           dateChoice,
           fc.array(fc.tuple(availabilityDate, amount, creditDebit), { maxLength: 2 })
         ),
-        { minLength: 1, maxLength: 3 }
+        { minLength: names.balances, maxLength: 3 }
       ),
       summary: fc.boolean(),
       entries: fc.array(entry(version), { maxLength: 4 }),
@@ -459,7 +486,7 @@ function statement(version: Version) {
       return {
         input,
         xml: el(
-          'Stmt',
+          names.record,
           value('Id', input.id),
           input.electronic_sequence === null
             ? null
@@ -527,7 +554,7 @@ function statement(version: Version) {
           ...input.entries.map((entry) => entry.xml),
           input.additional_information === null
             ? null
-            : value('AddtlStmtInf', input.additional_information)
+            : value(names.information, input.additional_information)
         ),
         value: {
           id: input.id,
@@ -572,23 +599,26 @@ function statement(version: Version) {
     })
 }
 
-function message(version: Version) {
+function message(version: Version, type: Type) {
+  let names = NAMES[type]
   return fc
     .record({
       message_id: text(35),
       created_at: dateTime,
-      statements: fc.array(statement(version), { minLength: 1, maxLength: 3 }),
+      records: fc.array(statement(version, type), { minLength: 1, maxLength: 3 }),
     })
     .map((input) => ({
-      statements: input.statements,
+      type,
+      records: input.records,
       xml: `<?xml version="1.0" encoding="UTF-8"?>
-<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.${version}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${el(
-        'BkToCstmrStmt',
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:${names.message}.001.${version}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${el(
+        names.root,
         el('GrpHdr', value('MsgId', input.message_id), value('CreDtTm', input.created_at)),
-        ...input.statements.map((statement) => statement.xml)
+        ...input.records.map((statement) => statement.xml)
       )}</Document>`,
       value: {
-        version: `camt.053.001.${version}`,
+        type,
+        version: `${names.message}.001.${version}`,
         group_header: {
           message_id: input.message_id,
           created_at: input.created_at,
@@ -596,14 +626,21 @@ function message(version: Version) {
           pagination: null,
           additional_information: null,
         },
-        statements: input.statements.map((statement) => expect.objectContaining(statement.value)),
+        [type === 'statement' ? 'statements' : 'reports']: input.records.map((statement) =>
+          expect.objectContaining(statement.value)
+        ),
         supplementary_data: [],
         unread: [],
       },
     }))
 }
 
-let messages = fc.oneof(message('02'), message('08'))
+let messages = fc.oneof(
+  message('02', 'statement'),
+  message('08', 'statement'),
+  message('02', 'report'),
+  message('08', 'report')
+)
 
 it('reads everything that is in a statement, exactly once', async () => {
   await fc.assert(
@@ -616,15 +653,11 @@ it('reads everything that is in a statement, exactly once', async () => {
 it('reads several statements the same as each statement on its own', async () => {
   await fc.assert(
     fc.property(messages, (input) => {
-      let together = parse(input.xml).statements
-      let separately = input.statements.flatMap(
-        (statement) =>
-          parse(
-            input.xml.replace(
-              input.statements.map((statement) => statement.xml).join(''),
-              statement.xml
-            )
-          ).statements
+      let together = records(input.xml)
+      let separately = input.records.flatMap((statement) =>
+        records(
+          input.xml.replace(input.records.map((statement) => statement.xml).join(''), statement.xml)
+        )
       )
       expect(together).toEqual(separately)
     })
@@ -634,7 +667,7 @@ it('reads several statements the same as each statement on its own', async () =>
 // Changing a digit of an amount changes the sum the summary has
 it('throws when an amount no longer adds up to the summary', async () => {
   let withSummary = messages.filter((input) =>
-    input.statements.some(
+    input.records.some(
       (statement) => statement.xml.includes('<TxsSummry>') && statement.xml.includes('<Ntry>')
     )
   )
@@ -646,7 +679,10 @@ it('throws when an amount no longer adds up to the summary', async () => {
       ].filter(
         (match) =>
           input.xml.lastIndexOf('<TxsSummry>', match.index) >
-          input.xml.lastIndexOf('<Stmt>', match.index)
+          Math.max(
+            input.xml.lastIndexOf('<Stmt>', match.index),
+            input.xml.lastIndexOf('<Rpt>', match.index)
+          )
       )
       let match = amounts[index % amounts.length]
       let digits = [...match[1].matchAll(/\d/g)]
@@ -865,19 +901,44 @@ it('maps the booked entries of every statement to transactions', async () => {
   await fc.assert(
     fc.property(
       fc
-        .constantFrom('02' as const, '08' as const)
-        .chain((version) => message(version).map((message) => ({ version, message }))),
+        .tuple(
+          fc.constantFrom('02' as const, '08' as const),
+          fc.constantFrom('statement' as const, 'report' as const)
+        )
+        .chain(([version, type]) =>
+          message(version, type).map((message) => ({ version, message }))
+        ),
       ({ version, message }) => {
-        let expected = message.statements.map((statement) => expectedStatement(version, statement))
+        let expected = message.records.map((statement) => expectedStatement(version, statement))
         if (expected.every(addsUp)) {
           expect(toStatements(parse(message.xml))).toEqual(expected)
         } else {
+          let { root, record } = NAMES[message.type]
           expect(() => toStatements(parse(message.xml))).toThrowError(
-            /^Expected a closing balance of -?\d+\.\d{3}, got -?\d+\.\d{3} in Document\/BkToCstmrStmt\/Stmt\[\d+\]$/
+            new RegExp(
+              `^Expected a closing balance of -?\\d+\\.\\d{3}, got -?\\d+\\.\\d{3} in Document/${root}/${record}\\[\\d+\\]$`
+            )
           )
         }
       }
     )
+  )
+})
+
+// The namespace names the message, and its root element has to be that message's
+it('throws when the namespace names another message', async () => {
+  await fc.assert(
+    fc.property(messages, fc.constantFrom('camt.052', 'camt.053', 'camt.054'), (input, other) => {
+      let expected = NAMES[input.type].message
+      fc.pre(other !== expected)
+
+      let xml = input.xml.replace(`xsd:${expected}.`, `xsd:${other}.`)
+      expect(() => parse(xml)).toThrowError(
+        new Error(
+          `Expected a ${expected} message, got ${input.value.version.replace(expected, other)}`
+        )
+      )
+    })
   )
 })
 
@@ -897,9 +958,10 @@ function unreadPaths(value: unknown, paths: string[] = []) {
 it('keeps an element it doesn’t know in exactly one unread list', async () => {
   await fc.assert(
     fc.property(messages, fc.nat(), (input, index) => {
-      // After the start or end tag of any element inside BkToCstmrStmt
-      let start = input.xml.indexOf('<BkToCstmrStmt>') + '<BkToCstmrStmt>'.length
-      let end = input.xml.indexOf('</BkToCstmrStmt>')
+      // After the start or end tag of any element inside BkToCstmrStmt or BkToCstmrAcctRpt
+      let { root } = NAMES[input.type]
+      let start = input.xml.indexOf(`<${root}>`) + `<${root}>`.length
+      let end = input.xml.indexOf(`</${root}>`)
       let tags = [...input.xml.slice(start, end).matchAll(/>/g)].map(
         (match) => start + match.index + 1
       )
@@ -917,7 +979,7 @@ it('keeps an element it doesn’t know in exactly one unread list', async () => 
       }
       let paths = unreadPaths(message)
       expect(paths).toHaveLength(1)
-      expect(paths[0]).toMatch(/^Document\/BkToCstmrStmt(\/[A-Za-z0-9]+(\[\d+\])?)*\/Extra$/)
+      expect(paths[0]).toMatch(new RegExp(`^Document/${root}(/[A-Za-z0-9]+(\\[\\d+\\])?)*/Extra$`))
     })
   )
 })
@@ -933,16 +995,19 @@ it('recognizes every statement it reads', async () => {
 // The generators follow the schemas: every statement they write is valid. This needs xmllint,
 // which takes a few seconds, so it only runs during development.
 describe.skipIf(process.env.CI)('the generators write valid statements', () => {
-  it.each(['02', '08'] as const)('camt.053.001.%s', async (version) => {
-    let schema = readFileSync(
-      new URL(`../resources/camt.053.001.${version}.xsd`, import.meta.url),
-      'utf8'
-    )
-    let samples = await fc.sample(message(version), { numRuns: 200 })
+  it.each([
+    ['02', 'statement'],
+    ['08', 'statement'],
+    ['02', 'report'],
+    ['08', 'report'],
+  ] as const)('version %s of a %s', async (version, type) => {
+    let file = `${NAMES[type].message}.001.${version}.xsd`
+    let schema = readFileSync(new URL(`../resources/${file}`, import.meta.url), 'utf8')
+    let samples = await fc.sample(message(version, type), { numRuns: 200 })
 
     let result = await validateXML({
       xml: samples.map((sample, i) => ({ fileName: `${i}.xml`, contents: sample.xml })),
-      schema: [{ fileName: `camt.053.001.${version}.xsd`, contents: schema }],
+      schema: [{ fileName: file, contents: schema }],
     })
 
     expect(result.errors.map((error) => error.rawMessage)).toEqual([])
@@ -1010,7 +1075,7 @@ it('reads a date only when it exists, from the year 1000 on', async () => {
           day >= 1 &&
           day <= daysInMonth(year, month)
         ) {
-          expect(parse(xml).statements[0].balances[0].date).toEqual({ type: 'date', date })
+          expect(records(xml)[0].balances[0].date).toEqual({ type: 'date', date })
         } else {
           expect(() => parse(xml)).toThrowError(
             new Error(
@@ -1057,7 +1122,7 @@ it('reads only BOOK, PDNG and INFO as the status of an entry up to version 07', 
       let xml = minimal(balance('OPBD', 0) + ntry(1000, { status }))
 
       if (['BOOK', 'PDNG', 'INFO'].includes(status)) {
-        expect(parse(xml).statements[0].entries[0].status).toEqual({ type: 'code', value: status })
+        expect(records(xml)[0].entries[0].status).toEqual({ type: 'code', value: status })
       } else {
         expect(() => parse(xml)).toThrowError(
           new Error(
@@ -1085,7 +1150,7 @@ it('reads a version 02 net amount with a sign or with a credit debit indicator',
           amounts.map((amount) => ntry(amount)).join('')
       )
 
-      expect(parse(xml).statements[0].summary?.total?.net).toEqual(
+      expect(records(xml)[0].summary?.total?.net).toEqual(
         signed
           ? { amount: net, credit_debit: null }
           : { amount: Math.abs(net), credit_debit: net < 0 ? 'DBIT' : 'CRDT' }
@@ -1180,7 +1245,7 @@ it('throws when the entries add up past the safe integers', async () => {
             )
           )
         } else {
-          expect(parse(xml).statements[0].summary?.total?.net?.amount).toBe(Math.abs(Number(net)))
+          expect(records(xml)[0].summary?.total?.net?.amount).toBe(Math.abs(Number(net)))
         }
       }
     )
@@ -1208,7 +1273,7 @@ it('quotes at most 40 characters of a value it can’t read', async () => {
   )
 })
 
-// An attribute value may contain a `>`, and an empty element can't hold the statements
+// An attribute value may contain a `>`, and an empty element can't hold the statements or reports
 it('sniffs the start tags of a message, whatever their attributes', async () => {
   let attributeValue = fc
     .array(fc.constantFrom('a', '>', '/', ' ', '=', "'"), { maxLength: 8 })
@@ -1223,10 +1288,17 @@ it('sniffs the start tags of a message, whatever their attributes', async () => 
     .filter((comment) => !comment.includes('--') && !comment.endsWith('-'))
 
   await fc.assert(
-    fc.property(attributes, attributes, comment, fc.boolean(), (first, second, comment, empty) => {
-      let text = `<!--${comment}--><Document${first}${empty ? '/' : ''}><BkToCstmrStmt${second}>`
-      expect(sniff(text)).toBe(!empty)
-    })
+    fc.property(
+      attributes,
+      attributes,
+      comment,
+      fc.boolean(),
+      fc.constantFrom('BkToCstmrStmt', 'BkToCstmrAcctRpt'),
+      (first, second, comment, empty, root) => {
+        let text = `<!--${comment}--><Document${first}${empty ? '/' : ''}><${root}${second}>`
+        expect(sniff(text)).toBe(!empty)
+      }
+    )
   )
 })
 
@@ -1327,7 +1399,7 @@ it('numbers the paths of unread elements by their position among the same names'
         let position = names.slice(0, i + 1).filter((other) => other === name).length
         return `Document/BkToCstmrStmt/Stmt[1]/${name}${count > 1 ? `[${position}]` : ''}`
       })
-      expect(parse(xml).statements[0].unread.map((unread) => unread.path)).toEqual(expected)
+      expect(records(xml)[0].unread.map((unread) => unread.path)).toEqual(expected)
     })
   )
 })

@@ -74,6 +74,23 @@ it('should read XML in UTF-16', () => {
   expect(JSON.parse(stdout)[0]).toMatchObject({ format: 'camt', confidence: 'verified' })
 })
 
+// genkgo/camt's report has no balances, as intraday reports often don't
+it('should read a camt.052 report without balances as likely', () => {
+  let { stdout } = inspect(
+    'packages/camt/src/samples/genkgo/camt052.v8.xml',
+    (text) => text,
+    '--sniff',
+    '--json'
+  )
+
+  expect(JSON.parse(stdout)[0]).toMatchObject({
+    format: 'camt',
+    confidence: 'likely',
+    reasons: ['sniff found a camt.052 report', 'no balances to check'],
+    transaction_count: 1,
+  })
+})
+
 it('should detect the preset of every CSV sample', () => {
   let root = 'packages/bank-statements/src/presets/be'
   for (let bank of readdirSync(root)) {

@@ -2,7 +2,8 @@
 
 ```
 packages/coda             @robinmalfait/coda-parser: Belgian CODA statements, read and written
-packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements, read only for now
+packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements and reports, read only
+                          for now
 packages/csv              @robinmalfait/csv-parser: CSV exports, with the columns given or guessed
 packages/mt940            @robinmalfait/mt940-parser: SWIFT MT940 statements
 packages/bank-statements  @robinmalfait/bank-statements: the presets for now, and later everything
