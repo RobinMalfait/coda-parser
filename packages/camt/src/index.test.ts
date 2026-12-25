@@ -6,11 +6,21 @@ function sample(name: string) {
   return readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
 }
 
+// The statements of a camt.053 message
+function statements(xml: string) {
+  let message = parse(xml)
+  if (message.type !== 'statement') throw new Error(`Expected a statement, got a ${message.type}`)
+  return message.statements
+}
+
 // genkgo/camt, a PHP parser, comes with what it reads from each of its samples. Those of one
-// statement are compared here, its result for several statements leaves statements out.
+// statement or report are compared here, its result for several statements leaves statements out.
 describe('reads the samples of genkgo/camt the same', () => {
   let files = readdirSync(new URL('./samples/genkgo/', import.meta.url)).filter(
-    (file) => file.endsWith('.json') && file !== 'camt053.v2.multi.statement.json'
+    (file) =>
+      file.endsWith('.json') &&
+      file !== 'camt053.v2.multi.statement.json' &&
+      file !== 'camt052.v2.with-account-name.json'
   )
 
   // ISO 4217 minor units of the currencies in the samples, genkgo/camt counts in them
@@ -32,7 +42,7 @@ describe('reads the samples of genkgo/camt the same', () => {
   }
 
   function ours(message: Message) {
-    let [statement] = message.statements
+    let [statement] = message.type === 'statement' ? message.statements : message.reports
     return {
       message_id: message.group_header.message_id,
       account:
@@ -146,10 +156,8 @@ describe('reads the samples of genkgo/camt the same', () => {
   })
 
   it('camt053.v2.multi.statement.xml', () => {
-    let message = parse(sample('genkgo/camt053.v2.multi.statement.xml'))
-
     expect(
-      message.statements.map((statement) => ({
+      statements(sample('genkgo/camt053.v2.multi.statement.xml')).map((statement) => ({
         id: statement.id,
         entries: statement.entries.map((entry) => [entry.credit_debit, entry.amount]),
       }))
@@ -164,12 +172,96 @@ describe('reads the samples of genkgo/camt the same', () => {
       'Expected a Stmt in Document/BkToCstmrStmt'
     )
   })
+
+  // The schema allows an empty BkTxCd, but its rule requires a Domn, a Prtry or both
+  it('camt052.v2.with-account-name.xml', () => {
+    expect(() => parse(sample('genkgo/camt052.v2.with-account-name.xml'))).toThrowError(
+      'Expected a Domn or a Prtry in Document/BkToCstmrAcctRpt/Rpt[1]/Ntry[1]/BkTxCd'
+    )
+  })
+})
+
+describe('reads camt.052 reports', () => {
+  let report = sample('genkgo/camt052.v8.xml')
+
+  it('reads a report without balances', () => {
+    let message = parse(report)
+    if (message.type !== 'report') throw new Error(`Expected a report, got a ${message.type}`)
+
+    expect(message.version).toBe('camt.052.001.08')
+    expect(message.reports).toHaveLength(1)
+    expect(message.reports[0]).toMatchObject({
+      id: 'AAAASESS-FP-ACCR001',
+      created_at: '2007-10-18T12:30:00+01:00',
+      period: { from: '2007-10-18T08:00:00+01:00', to: '2007-10-18T12:30:00+01:00' },
+      balances: [],
+      additional_information: 'Additional Information',
+      unread: [],
+    })
+    expect(message.reports[0].entries.map((entry) => [entry.credit_debit, entry.amount])).toEqual([
+      ['DBIT', { value: 200000000, currency: 'SEK' }],
+    ])
+  })
+
+  // RptPgntn and AddtlRptInf, where a statement has StmtPgntn and AddtlStmtInf
+  it('reads the elements that have Rpt in their name instead of Stmt', () => {
+    let message = parse(
+      report
+        .replace(
+          '<ElctrncSeqNb>',
+          '<RptPgntn><PgNb>2</PgNb><LastPgInd>false</LastPgInd></RptPgntn><ElctrncSeqNb>'
+        )
+        .replace('<AddtlRptInf>', '<AddtlStmtInf>Statement</AddtlStmtInf><AddtlRptInf>')
+    )
+    if (message.type !== 'report') throw new Error(`Expected a report, got a ${message.type}`)
+
+    expect(message.reports[0].pagination).toEqual({ page: '2', last: false })
+    expect(message.reports[0].additional_information).toBe('Additional Information')
+    expect(message.reports[0].unread.map((unread) => unread.path)).toEqual([
+      'Document/BkToCstmrAcctRpt/Rpt[1]/AddtlStmtInf',
+    ])
+  })
+
+  // The same report as a statement, which needs a balance
+  it('requires a balance only in a statement', () => {
+    let statement = report
+      .replaceAll('camt.052.001.08', 'camt.053.001.08')
+      .replaceAll('BkToCstmrAcctRpt>', 'BkToCstmrStmt>')
+      .replaceAll('Rpt>', 'Stmt>')
+      .replaceAll('AddtlRptInf>', 'AddtlStmtInf>')
+
+    expect(() => parse(statement)).toThrowError(
+      new Error('Expected a Bal in Document/BkToCstmrStmt/Stmt[1]')
+    )
+  })
+
+  it.each([
+    [
+      report.replace('camt.052.001.08', 'camt.053.001.08'),
+      'Expected a camt.052 message, got camt.053.001.08',
+    ],
+    [
+      report.replace('camt.052.001.08', 'camt.054.001.08'),
+      'Expected a camt.052 message, got camt.054.001.08',
+    ],
+    [
+      report.replaceAll('BkToCstmrAcctRpt>', 'BkToCstmrDbtCdtNtfctn>'),
+      'Expected either a BkToCstmrStmt or a BkToCstmrAcctRpt in Document',
+    ],
+    [
+      report.replace('</Document>', '<BkToCstmrStmt/></Document>'),
+      'Expected either a BkToCstmrStmt or a BkToCstmrAcctRpt in Document',
+    ],
+    [report.replace(/<Rpt>.*<\/Rpt>/s, ''), 'Expected a Rpt in Document/BkToCstmrAcctRpt'],
+  ])('throws on %#', (xml, message) => {
+    expect(() => parse(xml)).toThrowError(new Error(message))
+  })
 })
 
 // The examples in chapter 7 of the Febelfin guideline, with the values the guideline shows
 describe('reads the Febelfin subset', () => {
   let message = parse(sample('febelfin.xml'))
-  let [statement] = message.statements
+  let [statement] = statements(sample('febelfin.xml'))
   let transactions = statement.entries.map((entry) =>
     entry.details.flatMap((details) => details.transactions)
   )
@@ -395,11 +487,12 @@ let VERSION_08 = `<?xml version="1.0" encoding="UTF-8"?>
 
 it('reads the elements that changed in version 08', () => {
   let message = parse(VERSION_08)
-  let [entry] = message.statements[0].entries
+  let [statement] = statements(VERSION_08)
+  let [entry] = statement.entries
   let [transaction] = entry.details[0].transactions
 
   expect(message.version).toBe('camt.053.001.08')
-  expect(message.statements[0].pagination).toEqual({ page: '1', last: true })
+  expect(statement.pagination).toEqual({ page: '1', last: true })
   expect(entry.status).toEqual({ type: 'code', value: 'BOOK' })
   expect(entry.booking_date).toEqual({ type: 'date_time', date_time: '2026-12-24T09:00:00+01:00' })
   expect(entry.charges).toEqual({
@@ -531,7 +624,7 @@ let EXTRAS = `<?xml version="1.0" encoding="UTF-8"?>
 
 describe('reads the elements other samples leave out', () => {
   let message = parse(EXTRAS)
-  let [statement] = message.statements
+  let [statement] = statements(EXTRAS)
   let [entry] = statement.entries
   let [transaction] = entry.details[0].transactions
 
@@ -589,15 +682,13 @@ describe('reads the elements other samples leave out', () => {
   })
 
   it('reads version 02 remittance locations as one location', () => {
-    let v02 = parse(
+    let [v02] = statements(
       sample('febelfin.xml').replace(
         '<RmtInf>',
         '<RltdRmtInf><RmtId>R-1</RmtId><RmtLctnMtd>URID</RmtLctnMtd><RmtLctnElctrncAdr>https://example.com/r1</RmtLctnElctrncAdr></RltdRmtInf><RmtInf>'
       )
     )
-    expect(
-      v02.statements[0].entries[0].details[0].transactions[0].related_remittance_information
-    ).toEqual([
+    expect(v02.entries[0].details[0].transactions[0].related_remittance_information).toEqual([
       {
         id: 'R-1',
         locations: [
@@ -653,10 +744,10 @@ describe('reads the elements other samples leave out', () => {
 })
 
 it('numbers unread elements of the same name by their position', () => {
-  let message = parse(
+  let [statement] = statements(
     VERSION_08.replace('<Ntry>', '<Foo/><Bar><Foo/></Bar><Foo><Baz/></Foo><Ntry>')
   )
-  expect(message.statements[0].unread.map((unread) => unread.path)).toEqual([
+  expect(statement.unread.map((unread) => unread.path)).toEqual([
     'Document/BkToCstmrStmt/Stmt[1]/Foo[1]',
     'Document/BkToCstmrStmt/Stmt[1]/Bar',
     'Document/BkToCstmrStmt/Stmt[1]/Foo[2]',
@@ -668,7 +759,7 @@ it('reads 40,000 unknown elements side by side in linear time', () => {
   let xml = VERSION_08.replace('<Ntry>', `${'<Foo/>'.repeat(40_000)}<Ntry>`)
 
   let start = performance.now()
-  let [statement] = parse(xml).statements
+  let [statement] = statements(xml)
   expect(performance.now() - start).toBeLessThan(500)
   expect(statement.unread).toHaveLength(40_000)
   expect(statement.unread[39_999].path).toBe('Document/BkToCstmrStmt/Stmt[1]/Foo[40000]')
@@ -780,12 +871,12 @@ describe('checks the summary', () => {
     VERSION_08.replace('<Ntry>', `<TxsSummry>${totals}</TxsSummry><Ntry>`)
 
   it('accepts a summary that matches the entries', () => {
-    let message = parse(
+    let [statement] = statements(
       summary(
         '<TtlNtries><NbOfNtries>1</NbOfNtries><Sum>12.50</Sum><TtlNetNtry><Amt>12.5</Amt><CdtDbtInd>DBIT</CdtDbtInd></TtlNetNtry></TtlNtries><TtlDbtNtries><NbOfNtries>1</NbOfNtries><Sum>12.50</Sum></TtlDbtNtries>'
       )
     )
-    expect(message.statements[0].summary?.total).toEqual({
+    expect(statement.summary?.total).toEqual({
       count: 1,
       sum: 12500,
       net: { amount: 12500, credit_debit: 'DBIT' },
@@ -835,8 +926,10 @@ describe('checks the summary', () => {
 
   // Version 02 writes the net amount with a sign when it has no credit debit indicator
   it('accepts a negative net amount without a credit debit indicator', () => {
-    let message = parse(summary('<TtlNtries><TtlNetNtryAmt>-12.50</TtlNetNtryAmt></TtlNtries>'))
-    expect(message.statements[0].summary?.total?.net).toEqual({
+    let [statement] = statements(
+      summary('<TtlNtries><TtlNetNtryAmt>-12.50</TtlNetNtryAmt></TtlNtries>')
+    )
+    expect(statement.summary?.total?.net).toEqual({
       amount: -12500,
       credit_debit: null,
     })
@@ -901,12 +994,15 @@ describe('sniff', () => {
     expect(sniff(xml)).toBe(true)
   })
 
+  it('recognizes a camt.052 report', () => {
+    expect(sniff(VERSION_08.replaceAll('BkToCstmrStmt', 'BkToCstmrAcctRpt'))).toBe(true)
+  })
+
   let coda = readdirSync(new URL('../../coda/src/samples/', import.meta.url)).map((file) =>
     readFileSync(new URL(`../../coda/src/samples/${file}`, import.meta.url), 'utf8')
   )
 
   it.each([
-    ['a camt.052 report', VERSION_08.replaceAll('BkToCstmrStmt', 'BkToCstmrAcctRpt')],
     ['a camt.054 notification', VERSION_08.replaceAll('BkToCstmrStmt', 'BkToCstmrDbtCdtNtfctn')],
     ['another root element', VERSION_08.replaceAll('Document', 'Envelope')],
     ['a document type declaration', VERSION_08.replace('?>', '?>\n<!DOCTYPE Document>')],
@@ -915,6 +1011,7 @@ describe('sniff', () => {
     ['an unclosed comment', VERSION_08.replace('?>', '?>\n<!-->')],
     ['an empty Document', '<Document/><BkToCstmrStmt>'],
     ['an empty BkToCstmrStmt', '<Document><BkToCstmrStmt/>'],
+    ['an empty BkToCstmrAcctRpt', '<Document><BkToCstmrAcctRpt/>'],
     ['an MT940 file', ':20:STARTUMSE\n:25:BE68539007547034\n:28C:1/1\n:60F:C261223EUR100,00\n'],
     ['a CSV file', 'Datum;Bedrag;Omschrijving\n24/12/2026;-12,50;<Document><BkToCstmrStmt>\n'],
     ['nothing', ''],

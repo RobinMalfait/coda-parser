@@ -1,4 +1,6 @@
-// ISO 20022 Bank-to-Customer Statement (camt.053), from version 02 to version 08 and later.
+// ISO 20022 Bank-to-Customer Statement (camt.053) and Bank-to-Customer Account Report (camt.052),
+// from version 02 to version 08 and later. A report has the elements of a statement, with `Rpt`
+// for `Stmt` and `Report` for `Statement` in their names, and its balances are optional.
 //
 // Specifications:
 // - Message definitions and schemas: https://www.iso20022.org/iso-20022-message-definitions
@@ -14,7 +16,9 @@ import { parse as parseXml, type Element } from './xml.ts'
 
 export type Message = ReturnType<typeof parse>
 export type GroupHeader = Message['group_header']
-export type Statement = Message['statements'][number]
+export type Statement = ReturnType<typeof readStatement>
+/** A camt.052 report, with the same fields as a statement */
+export type Report = Statement
 export type Balance = Statement['balances'][number]
 export type Entry = Statement['entries'][number]
 export type TransactionDetails = Entry['details'][number]['transactions'][number]
@@ -44,10 +48,10 @@ export type { Element } from './xml.ts'
 // Document/BkToCstmrStmt/Stmt[1]/Ntry[14]/Amt`
 type Node = { element: Element; path: string }
 
-// Whether a text looks like a camt.053 message: its first two elements are `Document` and
-// `BkToCstmrStmt`, with or without a prefix or a namespace, within the first 4 KB. Before them it
-// allows only white space, the XML declaration, processing instructions and comments, so a document
-// type declaration, which `parse` refuses, doesn't look like one either.
+// Whether a text looks like a camt.053 or camt.052 message: its first two elements are `Document`
+// and `BkToCstmrStmt` or `BkToCstmrAcctRpt`, with or without a prefix or a namespace, within the
+// first 4 KB. Before them it allows only white space, the XML declaration, processing instructions
+// and comments, so a document type declaration, which `parse` refuses, doesn't look like one either.
 export function sniff(text: string) {
   let head = text.slice(0, SNIFF_LENGTH)
   let names: string[] = []
@@ -92,12 +96,14 @@ export function sniff(text: string) {
     }
     if (i === head.length) return false
 
-    // [44] EmptyElemTag: an empty Document or BkToCstmrStmt has no statements
+    // [44] EmptyElemTag: an empty Document, BkToCstmrStmt or BkToCstmrAcctRpt has no statements
     if (head.charCodeAt(i - 1) === SLASH) return false
     i += 1
   }
 
-  return names[0] === 'Document' && names[1] === 'BkToCstmrStmt'
+  return (
+    names[0] === 'Document' && (names[1] === 'BkToCstmrStmt' || names[1] === 'BkToCstmrAcctRpt')
+  )
 }
 
 const SNIFF_LENGTH = 4096
@@ -124,28 +130,48 @@ function readMessage(root: Element) {
   let document: Node = { element: root, path: root.name }
   if (root.name !== 'Document') throw new Error(`Expected a Document, got ${root.name}`)
 
-  let message = required(document, 'BkToCstmrStmt', (node) => node)
+  let statement = optional(document, 'BkToCstmrStmt', (node) => node)
+  let report = optional(document, 'BkToCstmrAcctRpt', (node) => node)
+  if ((statement === null) === (report === null)) {
+    throw new Error(`Expected either a BkToCstmrStmt or a BkToCstmrAcctRpt in ${document.path}`)
+  }
+  let type = statement ? ('statement' as const) : ('report' as const)
+  let message = (statement ?? report)!
+  let expected = statement ? 'camt.053' : 'camt.052'
 
   // The namespace says which message and version this is, e.g.
   // `urn:iso:std:iso:20022:tech:xsd:camt.053.001.02`
   let version = root.namespace?.startsWith(MESSAGE_PREFIX)
     ? root.namespace.slice(MESSAGE_PREFIX.length)
     : null
-  if (version !== null && !version.startsWith('camt.053.')) {
-    throw new Error(`Expected a camt.053 message, got ${version}`)
+  if (version !== null && !version.startsWith(`${expected}.`)) {
+    throw new Error(`Expected a ${expected} message, got ${version}`)
   }
 
-  let statements = all(message, 'Stmt', readStatement)
-  if (statements.length === 0) throw new Error(`Expected a Stmt in ${message.path}`)
+  let name = statement ? 'Stmt' : 'Rpt'
+  let records = all(message, name, (node) => readStatement(node, type))
+  if (records.length === 0) throw new Error(`Expected a ${name} in ${message.path}`)
 
-  return {
-    version,
-    group_header: required(message, 'GrpHdr', readGroupHeader),
-    statements,
-    // Version 08 and later
-    supplementary_data: all(message, 'SplmtryData', readSupplementaryData),
-    unread: unread(document),
-  }
+  let group_header = required(message, 'GrpHdr', readGroupHeader)
+  // Version 08 and later
+  let supplementary_data = all(message, 'SplmtryData', readSupplementaryData)
+  return type === 'statement'
+    ? {
+        type,
+        version,
+        group_header,
+        statements: records,
+        supplementary_data,
+        unread: unread(document),
+      }
+    : {
+        type,
+        version,
+        group_header,
+        reports: records,
+        supplementary_data,
+        unread: unread(document),
+      }
 }
 
 function readGroupHeader(node: Node) {
@@ -165,11 +191,12 @@ function readPagination(node: Node) {
   }
 }
 
-function readStatement(node: Node) {
+function readStatement(node: Node, type: 'statement' | 'report') {
+  let report = type === 'report'
   let statement = {
     id: required(node, 'Id', text),
-    // Version 08 and later
-    pagination: optional(node, 'StmtPgntn', readPagination),
+    // Version 03 and later
+    pagination: optional(node, report ? 'RptPgntn' : 'StmtPgntn', readPagination),
     electronic_sequence: optional(node, 'ElctrncSeqNb', digits),
     legal_sequence: optional(node, 'LglSeqNb', digits),
     // Required up to version 07
@@ -184,11 +211,14 @@ function readStatement(node: Node) {
     balances: all(node, 'Bal', readBalance),
     summary: optional(node, 'TxsSummry', readSummary),
     entries: all(node, 'Ntry', readEntry),
-    additional_information: optional(node, 'AddtlStmtInf', text),
+    additional_information: optional(node, report ? 'AddtlRptInf' : 'AddtlStmtInf', text),
     unread: unread(node),
   }
 
-  if (statement.balances.length === 0) throw new Error(`Expected a Bal in ${node.path}`)
+  // A report may leave its balances out, a statement always has one
+  if (!report && statement.balances.length === 0) {
+    throw new Error(`Expected a Bal in ${node.path}`)
+  }
   if (statement.summary)
     checkSummary(statement.summary, statement.entries, `${node.path}/TxsSummry`)
 

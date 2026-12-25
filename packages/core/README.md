@@ -20,7 +20,7 @@ What's specific to one country goes in a subpath of its own, such as `/be` for B
 
 ## Where each field comes from
 
-The CODA column names the record, such as 2.1 for the first part of a movement, and the MT940 column the field, such as `:61:`. MT940's counterparty is in `:86:`, which each bank lays out in its own way, so only the bank presets read it. The CAMT.053 column names the element, below `Stmt` or `Ntry` unless it starts there. `TxDtls` is the only transaction details of an entry, or a part of a batch in `details`.
+The CODA column names the record, such as 2.1 for the first part of a movement, and the MT940 column the field, such as `:61:`. MT940's counterparty is in `:86:`, which each bank lays out in its own way, so only the bank presets read it. The CAMT.053 column names the element, below `Stmt` or `Ntry` unless it starts there. A CAMT.052 report maps the same, below `Rpt`, and its interim balances, `ITBD` and `ITAV`, are neither balance. `TxDtls` is the only transaction details of an entry, or a part of a batch in `details`.
 
 | Field                         | CODA                                                                                               | MT940                                                           | CAMT.053                                                                                       |
 | ----------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |

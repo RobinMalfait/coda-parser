@@ -6,6 +6,13 @@ function sample(name: string) {
   return readFileSync(new URL(`./samples/${name}`, import.meta.url), 'utf8')
 }
 
+// The statements of a camt.053 message
+function statements(xml: string) {
+  let message = parse(xml)
+  if (message.type !== 'statement') throw new Error(`Expected a statement, got a ${message.type}`)
+  return message.statements
+}
+
 let noParty = { name: null, account: null, address: null, ultimate: null }
 
 // The amounts and texts are those of the guideline's printed statements in chapter 7
@@ -61,7 +68,7 @@ describe('maps the Febelfin examples', () => {
       },
       communication: { type: 'unstructured', value: 'INV 2150135' },
       details: [],
-      source: parse(sample('febelfin.xml')).statements[0].entries[0],
+      source: statements(sample('febelfin.xml'))[0].entries[0],
     })
   })
 
@@ -240,6 +247,47 @@ let VERSION_08 = `<?xml version="1.0" encoding="UTF-8"?>
   </BkToCstmrStmt>
 </Document>`
 
+// genkgo/camt's report has one interim balance and one pending entry
+describe('maps a camt.052 report', () => {
+  let message = parse(sample('genkgo/camt052.v6.xml'))
+  let [statement] = toStatements(message)
+
+  // ITBD isn't a closing balance, Swiss banks count pending entries in it
+  it('maps an interim balance to neither balance', () => {
+    expect(statement).toMatchObject({
+      account: { number: 'CH2801234000123456789', iban: 'CH2801234000123456789' },
+      sequence: '12312',
+      created_at: '2007-10-18',
+      opening_balance: null,
+      closing_balance: null,
+    })
+  })
+
+  it('maps only the booked entries', () => {
+    expect(statement.transactions).toEqual([])
+    expect(statement.source.entries.map((entry) => entry.status)).toEqual([
+      { type: 'code', value: 'PDNG' },
+    ])
+  })
+
+  // The balances are those of a statement, at the path of the report. The sample is the second
+  // page of a report, which isn't checked, so here it's the first.
+  it('throws when its opening and closing balances don’t add up', () => {
+    let balances =
+      '<Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="CHF">100.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2020-04-04</Dt></Dt></Bal>' +
+      '<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="CHF">90.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2020-04-04</Dt></Dt></Bal>'
+    let xml = sample('genkgo/camt052.v6.xml')
+      .replace('<PgNb>2</PgNb>', '<PgNb>1</PgNb>')
+      .replace('<Bal>', `${balances}<Bal>`)
+
+    expect(() => toStatements(parse(xml))).toThrowError(
+      new Error(
+        'Expected a closing balance of 100.000, got 90.000 in Document/BkToCstmrAcctRpt/Rpt[1]'
+      )
+    )
+  })
+})
+
 describe('maps version 08', () => {
   let [statement] = toStatements(parse(VERSION_08))
 
@@ -289,7 +337,7 @@ describe('maps version 08', () => {
       },
       communication: { type: 'structured', scheme: 'RF', reference: 'RF18539007547034' },
       details: [],
-      source: parse(VERSION_08).statements[0].entries[0],
+      source: statements(VERSION_08)[0].entries[0],
     })
   })
 

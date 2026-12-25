@@ -188,7 +188,7 @@ function detect(name: string, text: string): Result {
         'Not a format that can be read:',
         'mt940: no :20: line followed by a :60F: or :60M: line',
         'coda: no header record 0 on the first line',
-        'camt: no Document and BkToCstmrStmt element',
+        'camt: no Document with a BkToCstmrStmt or BkToCstmrAcctRpt element',
         `csv: ${message(error)}`,
       ].join('\n')
     )
@@ -210,10 +210,11 @@ function readCoda(text: string): Result {
 function readCamt(text: string): Result {
   let parsed = camt.parse(text)
   let statements = camt.toStatements(parsed)
+  let found = parsed.type === 'statement' ? 'a camt.053 statement' : 'a camt.052 report'
   return {
     format: 'camt',
     preset: null,
-    ...checked(statements, 'likely', ['sniff found CAMT']),
+    ...checked(statements, 'likely', [`sniff found ${found}`]),
     parsed,
     statements,
   }
