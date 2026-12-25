@@ -17,6 +17,7 @@ function inspect(sample: string, change: (text: string) => string | Uint8Array, 
 }
 
 let camt = 'packages/camt/src/samples/febelfin.xml'
+let mt942 = 'packages/mt940/src/samples/ing-mt942.sta'
 let kbc =
   'packages/bank-statements/src/presets/be/kbc/samples/export_BE57734001234535_20260115_0930.csv'
 
@@ -101,4 +102,31 @@ it('should detect the preset of every CSV sample', () => {
       expect(JSON.parse(stdout)[0]).toMatchObject({ preset: { id: `be/${bank}/csv` } })
     }
   }
+})
+
+// An MT 942 has no balances, but totals that the parser checks against its entries and floor limits
+it.each([
+  ['totals that count every entry', (text: string) => text, 'verified'],
+  ['no credit total', (text: string) => text.replace(':90C:1EUR1761,76\r\n', ''), 'likely'],
+  [
+    'debits below the floor limit that are not in the message',
+    (text: string) =>
+      text
+        .replace(':34F:EUR0,00', ':34F:EURD100,\r\n:34F:EURC0,')
+        .replace(':90D:1EUR96760,11', ':90D:3EUR96860,10'),
+    'likely',
+  ],
+])('should verify an interim transaction report with %s', (_, change, confidence) => {
+  let { stdout } = inspect(mt942, change, '--sniff', '--json')
+
+  expect(JSON.parse(stdout)[0]).toMatchObject({
+    format: 'mt940',
+    confidence,
+    reasons: [
+      'sniff found MT942, no preset matched its sender',
+      confidence === 'verified'
+        ? 'the :90D: and :90C: totals count every entry'
+        : 'no balances to check',
+    ],
+  })
 })

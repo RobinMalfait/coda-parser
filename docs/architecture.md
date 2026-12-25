@@ -5,7 +5,8 @@ packages/coda             @robinmalfait/coda-parser: Belgian CODA statements, re
 packages/camt             @robinmalfait/camt-parser: ISO 20022 CAMT statements and reports, read only
                           for now
 packages/csv              @robinmalfait/csv-parser: CSV exports, with the columns given or guessed
-packages/mt940            @robinmalfait/mt940-parser: SWIFT MT940 statements
+packages/mt940            @robinmalfait/mt940-parser: SWIFT MT940 statements and MT942 interim
+                          reports
 packages/bank-statements  @robinmalfait/bank-statements: the presets for now, and later everything
                           in one package that reads any export
 packages/core             @robinmalfait/bank-statement-core: the shared types and helpers
@@ -49,7 +50,8 @@ Node, Bun and Deno has, to unpack it.
   and the options for `csv-parser`. An MT940 preset is code, a `parse` and `toStatements` that wrap
   the MT940 parser's, and isn't exported from the package yet.
 - **Detection** works out the format and the bank of a file, parses it with the best match, and says
-  how sure it is: `verified` when the balances add up in one currency, `likely` when a preset matched without
+  how sure it is: `verified` when the balances add up in one currency, or when the totals of an MT942
+  report, which has no balances, count every entry in it, `likely` when a preset matched without
   balances to check, and `guess` when it inferred the columns of an unknown CSV. It lives in
   `scripts/inspect.ts` until `read` exists, which will also work out the container and the encoding.
 

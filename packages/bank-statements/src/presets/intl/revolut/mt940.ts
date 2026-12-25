@@ -1,6 +1,6 @@
 import { isValidIban, normalizeIban, quote } from '@robinmalfait/bank-statement-core'
 import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
-import { isDigit, update } from '../../read.ts'
+import { isDigit, update, onlyStatements } from '../../read.ts'
 
 export const bank = { name: 'Revolut', bic: ['REVOLT21'] }
 
@@ -16,7 +16,7 @@ export const bank = { name: 'Revolut', bic: ['REVOLT21'] }
 // What each subfield means isn't known well enough yet, so they are kept by their number.
 export function parse(contents: string) {
   // The statements are new objects that `parseMT940` just created, so they can be updated in place
-  let statements = parseMT940(contents)
+  let statements = onlyStatements(parseMT940(contents))
   return statements.map((statement, i) =>
     update(statement, {
       transactions: statement.transactions.map((transaction, j) =>

@@ -2,7 +2,7 @@
   "name": "@robinmalfait/mt940-parser",
   "version": "0.0.0",
   "private": true,
-  "description": "Parse SWIFT MT940 bank statements",
+  "description": "Parse SWIFT MT940 bank statements and MT942 interim transaction reports",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -20,6 +20,7 @@
   },
   "keywords": [
     "mt940",
+    "mt942",
     "swift",
     "parser"
   ],

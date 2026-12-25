@@ -197,6 +197,7 @@ let statement = fc
       lines,
       amounts,
       expected: {
+        type: 'statement',
         envelope: envelope && { ...envelope },
         transaction_reference: input.reference,
         related_reference: input.related,
@@ -216,6 +217,290 @@ let statement = fc
     }
   })
 
+// 15d, with 3 decimals
+function decimal(thousandths: number) {
+  return `${Math.floor(thousandths / 1000)},${`${thousandths % 1000}`.padStart(3, '0')}`
+}
+
+let two = (value: number) => `${value}`.padStart(2, '0')
+
+// MT 942 - 8. Field 61, pages 80 and 81: D, RC (reversal of credit, a debit entry) and ED (expected debit)
+// are debit entries, C, RD (reversal of debit, a credit entry) and EC (expected credit) are credit
+// entries
+let isDebit = (mark: string) => mark === 'D' || mark === 'RC' || mark === 'ED'
+
+// The entries below the floor limit that aren't in the message, but are in the totals
+let left = fc.array(fc.nat(), { maxLength: 5 })
+
+// An MT 942: fields 20 to 28C, 34F (once, or once for debits and once for credits), 13D, the
+// statement lines with their field 86, 90D, 90C and 86. The statement lines are at least the floor
+// limit of their side.
+let report = fc
+  .record({
+    reference: messageReference,
+    related: fc.option(messageReference),
+    account: text(35),
+    identifier: fc.option(bic),
+    number: fc.stringMatching(/^\d{1,5}$/),
+    sequence: fc.option(fc.stringMatching(/^\d{1,5}$/)),
+    currency,
+    limits: fc.oneof(
+      fc.nat({ max: 10 ** 9 }).map((limit) => ({ debit: limit, credit: limit, both: true })),
+      fc.record({
+        debit: fc.nat({ max: 10 ** 9 }),
+        credit: fc.nat({ max: 10 ** 9 }),
+        both: fc.constant(false),
+      })
+    ),
+    // 6!n4!n1!x4!n: the time is HHMM, the offset is 00 to 13 hours and 00 to 59 minutes
+    created: fc.record({
+      date,
+      hour: fc.nat({ max: 23 }),
+      minute: fc.nat({ max: 59 }),
+      sign: fc.constantFrom('+', '-'),
+      offsetHour: fc.nat({ max: 13 }),
+      offsetMinute: fc.nat({ max: 59 }),
+    }),
+    lines: fc.array(fc.tuple(statementLine, fc.constantFrom('C', 'D', 'EC', 'ED', 'RC', 'RD')), {
+      maxLength: 8,
+    }),
+    debits: fc.option(left),
+    credits: fc.option(left),
+    information: fc.option(fc.array(text(65), { minLength: 1, maxLength: 6 })),
+  })
+  .map((input) => {
+    let lines: string[] = [`:20:${input.reference}`]
+    if (input.related !== null) lines.push(`:21:${input.related}`)
+    if (input.identifier === null) {
+      lines.push(`:25:${input.account}`)
+    } else {
+      lines.push(`:25P:${input.account}`, input.identifier)
+    }
+    lines.push(`:28C:${input.number}${input.sequence === null ? '' : `/${input.sequence}`}`)
+
+    let { debit, credit, both } = input.limits
+    if (both) {
+      lines.push(`:34F:${input.currency}${decimal(debit)}`)
+    } else {
+      lines.push(
+        `:34F:${input.currency}D${decimal(debit)}`,
+        `:34F:${input.currency}C${decimal(credit)}`
+      )
+    }
+
+    let { created } = input
+    lines.push(
+      `:13D:${created.date.zone}${two(created.hour)}${two(created.minute)}${created.sign}${two(created.offsetHour)}${two(created.offsetMinute)}`
+    )
+
+    let totals = { debit: { count: 0, amount: 0 }, credit: { count: 0, amount: 0 } }
+    let transactions = input.lines.map(([line, mark]) => {
+      let side = isDebit(mark) ? ('debit' as const) : ('credit' as const)
+      let unsigned = input.limits[side] + line.amount.value
+      totals[side].count += 1
+      totals[side].amount += unsigned
+
+      let entry =
+        line.entry === null
+          ? null
+          : new Date(line.date.value.getTime() + line.entry * 24 * 60 * 60 * 1000)
+              .toISOString()
+              .slice(0, 10)
+      let funds = line.funds ? input.currency[2] : ''
+      let servicer = line.servicer === null ? '' : `//${line.servicer}`
+      lines.push(
+        `:61:${line.date.zone}${entry === null ? '' : entry.slice(5).replace('-', '')}${mark}${funds}${decimal(unsigned)}${line.type.join('')}${line.owner}${servicer}`
+      )
+      if (line.supplementary !== null) lines.push(line.supplementary)
+      if (line.information !== null) lines.push(`:86:${line.information.join('\n')}`)
+
+      return {
+        value_date: line.date.iso,
+        entry_date: entry,
+        mark,
+        funds_code: line.funds ? input.currency[2] : null,
+        amount: side === 'debit' && unsigned !== 0 ? -unsigned : unsigned,
+        transaction_type: line.type[0],
+        identification_code: line.type[1],
+        account_owner_reference: line.owner,
+        account_servicer_reference: line.servicer,
+        supplementary_details: line.supplementary,
+        information: line.information && line.information.join('\n'),
+      }
+    })
+
+    // Every entry that isn't in the message is below the floor limit, so a limit of 0 leaves none out
+    let entries = (side: 'debit' | 'credit', left: number[] | null) => {
+      if (left === null) return null
+      let limit = input.limits[side]
+      let rest = limit === 0 ? [] : left.map((amount) => amount % limit)
+      return {
+        count: totals[side].count + rest.length,
+        currency: input.currency,
+        amount: rest.reduce((total, amount) => total + amount, totals[side].amount),
+      }
+    }
+    let debitEntries = entries('debit', input.debits)
+    let creditEntries = entries('credit', input.credits)
+    if (debitEntries) {
+      lines.push(`:90D:${debitEntries.count}${input.currency}${decimal(debitEntries.amount)}`)
+    }
+    if (creditEntries) {
+      lines.push(`:90C:${creditEntries.count}${input.currency}${decimal(creditEntries.amount)}`)
+    }
+    if (input.information !== null) lines.push(`:86:${input.information.join('\n')}`)
+    lines.push('-')
+
+    // C3: If the field 86 is the last field in the message and it is immediately preceded by field
+    // 61, then that field 86 is considered to provide information about the preceding field 61
+    let information = input.information && input.information.join('\n')
+    let last = transactions.at(-1)
+    if (!debitEntries && !creditEntries && last?.information === null) {
+      last.information = information
+      information = null
+    }
+
+    return {
+      lines,
+      totals,
+      expected: {
+        type: 'report',
+        envelope: null,
+        transaction_reference: input.reference,
+        related_reference: input.related,
+        account: { identification: input.account, identifier_code: input.identifier },
+        statement_number: input.number,
+        sequence_number: input.sequence,
+        floor_limits: { currency: input.currency, debit, credit },
+        created_at: `${created.date.iso}T${two(created.hour)}:${two(created.minute)}${created.sign}${two(created.offsetHour)}:${two(created.offsetMinute)}`,
+        transactions,
+        debit_entries: debitEntries,
+        credit_entries: creditEntries,
+        information,
+      },
+    }
+  })
+
+it('should parse everything that is in a report, exactly once', () => {
+  fc.assert(
+    fc.property(report, fc.constantFrom('\n', '\r\n'), ({ lines, expected }, newline) => {
+      expect(parse(lines.join(newline))).toEqual([expected])
+    })
+  )
+})
+
+// The totals count every entry, also the ones below the floor limit that aren't in the message. So
+// a total can't be less than the entries in the message, and only more by entries below the floor
+// limit.
+it('should throw when a total is less than the entries in the message', () => {
+  fc.assert(
+    fc.property(
+      report.filter(
+        ({ expected }) => expected.debit_entries !== null || expected.credit_entries !== null
+      ),
+      fc.constantFrom('count', 'amount'),
+      fc.integer({ min: 1, max: 1000 }),
+      ({ lines, totals, expected }, what, less) => {
+        let tag = expected.debit_entries !== null ? ':90D:' : ':90C:'
+        let side = tag === ':90D:' ? ('debit' as const) : ('credit' as const)
+        let { count, amount } = totals[side]
+        fc.pre(what === 'count' ? count >= less : amount >= less)
+
+        let changed =
+          what === 'count'
+            ? `${tag}${count - less}${expected.floor_limits.currency}${decimal(amount)}`
+            : `${tag}${count}${expected.floor_limits.currency}${decimal(amount - less)}`
+        let at = lines.findIndex((line) => line.startsWith(tag))
+
+        expect(() => parse(lines.with(at, changed).join('\n'))).toThrow(
+          `Expected the ${side} entries in the message, and the ones below the floor limit of`
+        )
+      }
+    )
+  )
+})
+
+it('should throw when the entries that are not in the message reach the floor limit', () => {
+  fc.assert(
+    fc.property(
+      report.filter(({ expected }) => expected.debit_entries !== null),
+      fc.integer({ min: 1, max: 5 }),
+      ({ lines, totals, expected }, missing) => {
+        // `missing` entries of exactly the floor limit, or more than it
+        let { currency, debit } = expected.floor_limits
+        let { count, amount } = totals.debit
+        let at = lines.findIndex((line) => line.startsWith(':90D:'))
+        let changed = `:90D:${count + missing}${currency}${decimal(amount + missing * debit)}`
+
+        expect(() => parse(lines.with(at, changed).join('\n'))).toThrow(
+          `Expected the debit entries in the message, and the ones below the floor limit of ${debit}, to make`
+        )
+      }
+    )
+  )
+})
+
+it('should throw on a statement line below the floor limit of its side', () => {
+  fc.assert(
+    fc.property(
+      report.filter(({ expected }) => expected.transactions.length > 0),
+      fc.nat(),
+      ({ lines, expected }, which) => {
+        // Raise the floor limit of the side of one statement line to just above its amount
+        let { currency } = expected.floor_limits
+        let { mark, amount } = expected.transactions[which % expected.transactions.length]
+        let side = isDebit(mark) ? 'D' : 'C'
+        let above = Math.abs(amount) + 1
+        let changed = lines.map((line) => {
+          if (!line.startsWith(':34F:')) return line
+          let limitMark = line[8]
+          if (limitMark !== 'D' && limitMark !== 'C') return `:34F:${currency}${decimal(above)}`
+          return limitMark === side ? `:34F:${currency}${side}${decimal(above)}` : line
+        })
+
+        expect(() => parse(changed.join('\n'))).toThrow(
+          `Expected an amount of at least the floor limit of ${above}, got`
+        )
+      }
+    )
+  )
+})
+
+it('should recognize every report', () => {
+  fc.assert(
+    fc.property(report, fc.constantFrom('\n', '\r\n'), ({ lines }, newline) => {
+      expect(sniff(lines.join(newline))).toBe(true)
+    })
+  )
+})
+
+// A report has no balances, and its expected entries aren't booked
+it('should map every report to the shared shape', () => {
+  fc.assert(
+    fc.property(report, ({ lines, expected }) => {
+      let [mapped] = toStatements(parse(lines.join('\n')))
+      let { currency } = expected.floor_limits
+
+      expect(mapped.account.number).toBe(expected.account.identification)
+      expect(mapped.account.currency).toBe(currency)
+      expect(mapped.created_at).toBe(expected.created_at.slice(0, 10))
+      expect(mapped.opening_balance).toBeNull()
+      expect(mapped.closing_balance).toBeNull()
+      expect(
+        mapped.transactions.map(({ amount, currency, value_date }) => ({
+          amount,
+          currency,
+          value_date,
+        }))
+      ).toEqual(
+        expected.transactions
+          .filter(({ mark }) => mark !== 'EC' && mark !== 'ED')
+          .map(({ amount, value_date }) => ({ amount, currency, value_date }))
+      )
+    })
+  )
+})
+
 it('should parse everything that is in a statement, exactly once', () => {
   fc.assert(
     fc.property(statement, fc.constantFrom('\n', '\r\n'), ({ lines, expected }, newline) => {
@@ -224,10 +509,10 @@ it('should parse everything that is in a statement, exactly once', () => {
   )
 })
 
-it('should parse multiple statements the same way as parsing each statement separately', () => {
+it('should parse multiple messages the same way as parsing each message separately', () => {
   fc.assert(
     fc.property(
-      fc.array(statement, { minLength: 1, maxLength: 4 }),
+      fc.array(fc.oneof(statement, report), { minLength: 1, maxLength: 4 }),
       fc.constantFrom('\n', '\r\n', '\n\n'),
       (statements, separator) => {
         let files = statements.map(({ lines }) => lines.join('\n'))
@@ -253,9 +538,9 @@ function expectParsedOrPositionedError(contents: string) {
 it('should parse or throw a positioned error when a character changes', () => {
   fc.assert(
     fc.property(
-      statement,
+      fc.oneof(statement, report),
       fc.nat(),
-      fc.constantFrom(...':-/,{}\n 09CDRMNSF'.split('')),
+      fc.constantFrom(...':-/,{}\n 09CDRMNSFE+'.split('')),
       ({ lines }, index, character) => {
         let contents = lines.join('\n')
         let position = index % contents.length
@@ -286,7 +571,11 @@ it('should parse or throw a positioned error on random input', () => {
           '62F',
           '62M',
           '64',
-          '65'
+          '65',
+          '34F',
+          '13D',
+          '90D',
+          '90C'
         ),
         fc.string({ maxLength: 30 })
       )
@@ -554,7 +843,7 @@ it('should read the entry date as the closest day with that month and day', () =
 it('should quote at most 40 characters of a field in an error', () => {
   fc.assert(
     fc.property(
-      statement,
+      fc.oneof(statement, report),
       fc.nat(),
       fc.string({ minLength: 100, maxLength: 2_000 }),
       ({ lines }, which, garbage) => {

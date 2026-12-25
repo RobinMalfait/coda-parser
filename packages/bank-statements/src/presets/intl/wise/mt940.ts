@@ -1,6 +1,13 @@
 import { quote } from '@robinmalfait/bank-statement-core'
 import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
-import { consistsOf, isDigit, isUppercase, splitDecimal, update } from '../../read.ts'
+import {
+  consistsOf,
+  isDigit,
+  isUppercase,
+  splitDecimal,
+  update,
+  onlyStatements,
+} from '../../read.ts'
 
 // Wise Europe (Belgian IBANs) and Wise Payments (British IBANs)
 export const bank = { name: 'Wise', bic: ['TRWIBEB1', 'TRWIGB2L'] }
@@ -14,7 +21,7 @@ export const bank = { name: 'Wise', bic: ['TRWIBEB1', 'TRWIGB2L'] }
 // :86:/EXCH/43,5034/
 export function parse(contents: string) {
   // The statements are new objects that `parseMT940` just created, so they can be updated in place
-  let statements = parseMT940(contents)
+  let statements = onlyStatements(parseMT940(contents))
   return statements.map((statement, i) =>
     update(statement, {
       transactions: statement.transactions.map((transaction, j) => {

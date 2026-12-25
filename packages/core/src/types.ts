@@ -8,7 +8,7 @@ export type Statement<Source = unknown, TransactionSource = unknown> = {
   sequence: string | null
   /**
    * The day the bank created the statement, `'YYYY-MM-DD'` as the file writes it: CODA's creation
-   * date, the date of CAMT's `CreDtTm`. Only CAMT has the time, which stays in `source`.
+   * date, the date of CAMT's `CreDtTm` and of MT942's `:13D:`. Their time stays in `source`.
    */
   created_at: string | null
   opening_balance: Balance | null

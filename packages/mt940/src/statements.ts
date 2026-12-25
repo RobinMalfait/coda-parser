@@ -5,12 +5,13 @@ import {
   type Statement as SharedStatement,
   type Transaction as SharedTransaction,
 } from '@robinmalfait/bank-statement-core'
-import type { Balance, Statement, Transaction } from './index.ts'
+import type { Balance, Message, Transaction } from './index.ts'
 
-// Whether the text looks like MT940: a line that starts with `:20:` and, after it, a line that starts
-// with `:60F:` or `:60M:`. Both are mandatory and come before the statement lines (see the
-// specification in the README), so the first few kilobytes are enough, also with an envelope or a
-// bank's own header lines in front.
+// Whether the text looks like MT940 or MT942: a line that starts with `:20:` and, after it, a line
+// that starts with `:60F:` or `:60M:`, the opening balance of an MT 940, or `:34F:`, the floor limit
+// of an MT 942. Both are mandatory and come before the statement lines (see the specification in the
+// README), so the first few kilobytes are enough, also with an envelope or a bank's own header lines
+// in front.
 export function sniff(text: string) {
   // Tools that save the file as UTF-8 can put a byte order mark in front of it
   let start = text.charCodeAt(0) === BYTE_ORDER_MARK ? 1 : 0
@@ -22,7 +23,12 @@ export function sniff(text: string) {
 
     if (head.startsWith(':20:', start)) {
       reference = true
-    } else if (reference && (head.startsWith(':60F:', start) || head.startsWith(':60M:', start))) {
+    } else if (
+      reference &&
+      (head.startsWith(':60F:', start) ||
+        head.startsWith(':60M:', start) ||
+        head.startsWith(':34F:', start))
+    ) {
       return true
     }
     start = end + 1
@@ -33,18 +39,26 @@ export function sniff(text: string) {
 const SNIFF_LENGTH = 4096
 const BYTE_ORDER_MARK = 0xfeff
 
-// Maps parsed statements to the shape every parser in `@robinmalfait/bank-statement-core` shares. Each
+// Maps parsed messages to the shape every parser in `@robinmalfait/bank-statement-core` shares. Each
 // message is one statement, also when it's one page of a statement that continues in the next message
 // (see field 28C): its balances are the intermediate balances of that page, which its statement lines
 // add up to.
 //
+// An MT 942 interim transaction report has no balances, and its date and time of creation instead.
+// Its expected entries (EC and ED) aren't booked, so they stay in `source`.
+//
 // Presets pass their own statements, which have more fields, and get them back in `source`.
-export function toStatements<S extends Statement>(
+export function toStatements<S extends Message>(
   statements: S[]
 ): SharedStatement<S, S['transactions'][number]>[] {
   return statements.map((statement) => {
-    let { account, opening_balance, closing_balance, statement_number, sequence_number } = statement
-    let { currency } = opening_balance
+    let message: Message = statement
+    let { account, statement_number, sequence_number } = message
+    let currency =
+      message.type === 'statement'
+        ? message.opening_balance.currency
+        : message.floor_limits.currency
+    let transactions: S['transactions'][number][] = statement.transactions
     return {
       account: {
         number: account.identification,
@@ -54,12 +68,13 @@ export function toStatements<S extends Statement>(
       },
       sequence:
         sequence_number === null ? statement_number : `${statement_number}/${sequence_number}`,
-      created_at: null,
-      opening_balance: toBalance(opening_balance),
-      closing_balance: toBalance(closing_balance),
-      transactions: statement.transactions.map((transaction: S['transactions'][number]) =>
-        toTransaction(transaction, currency)
-      ),
+      // `:13D:` has the time and offset as well, which stay in `source`
+      created_at: message.type === 'report' ? message.created_at.slice(0, 10) : null,
+      opening_balance: message.type === 'statement' ? toBalance(message.opening_balance) : null,
+      closing_balance: message.type === 'statement' ? toBalance(message.closing_balance) : null,
+      transactions: transactions
+        .filter(({ mark }) => mark !== 'EC' && mark !== 'ED')
+        .map((transaction) => toTransaction(transaction, currency)),
       source: statement,
     }
   })

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { parse } from '.'
+import { parse, type Statement } from '.'
 
 function message(...lines: string[]) {
   return [...lines, '-'].join('\n')
@@ -44,6 +44,7 @@ it('should parse every field of a statement', () => {
     )
   ).toEqual([
     {
+      type: 'statement',
       envelope: {
         basic_header: 'F01INGBNL2AAXXX0000000000',
         application_header: 'I940INGBNL2AXXXXN',
@@ -115,6 +116,7 @@ it('should parse a statement without envelope or optional fields', () => {
     )
   ).toEqual([
     {
+      type: 'statement',
       envelope: null,
       transaction_reference: '2131200000013576',
       related_reference: null,
@@ -225,7 +227,7 @@ it.each([
 ])('should parse the amount %s', (zone, amount) => {
   let [{ opening_balance }] = parse(
     message(':20:REF', ':25:1', ':28C:1', `:60F:C250101EUR${zone}`, `:62F:C250101EUR${zone}`)
-  )
+  ) as Statement[]
 
   expect(opening_balance.amount).toBe(amount)
 })
@@ -240,7 +242,7 @@ it('should not return -0 for a debit of zero', () => {
       ':61:250101D0,NTRFNONREF',
       ':62F:C250101EUR0,'
     )
-  )
+  ) as Statement[]
 
   expect(Object.is(opening_balance.amount, 0)).toBe(true)
   expect(Object.is(transactions[0].amount, 0)).toBe(true)
@@ -517,9 +519,9 @@ it.each([
     'Expected at most 6 line(s), got 7 on line 6',
   ],
   [
-    'Field of an MT 942',
+    'Date/time indication without a floor limit',
     [':20:REF', ':25:1', ':28C:1', ':13D:2304291300+0200'],
-    'Expected an opening balance (:60F: or :60M:), got :13D: on line 4',
+    'Expected an opening balance or a floor limit (:60F: or :60M: or :34F:), got :13D: on line 4',
   ],
   [
     'Balance in another currency',
@@ -616,4 +618,335 @@ it('should parse a statement number with its leading zeros', () => {
     statement_number: '00002',
     sequence_number: '00001',
   })
+})
+
+// An MT 942 with the given fields after field 28C
+function report(...lines: string[]) {
+  return message(':20:REFERENCE', ':25:NL41INGB0751121886', ':28C:1/1', ...lines)
+}
+
+it('should parse every field of an interim transaction report', () => {
+  // Example 1 of the MT 942 in Swift's Message Reference Guide, page 87
+  expect(
+    parse(
+      message(
+        ':20:345678',
+        ':21:5678',
+        ':25:123-45678',
+        ':28C:124/1',
+        ':34F:EURD100000,',
+        ':34F:EURC50000,',
+        ':13D:0906261200+0300',
+        ':61:090626D120000,NCOLABCD//12345',
+        ':61:090626C55000,NFEX99485//678922',
+        ':90D:9EUR210000,',
+        ':90C:87EUR385700,'
+      )
+    )
+  ).toEqual([
+    {
+      type: 'report',
+      envelope: null,
+      transaction_reference: '345678',
+      related_reference: '5678',
+      account: { identification: '123-45678', identifier_code: null },
+      statement_number: '124',
+      sequence_number: '1',
+      // Debit Floor Limit: euro 100,000, Credit Floor Limit: euro 50,000
+      floor_limits: { currency: 'EUR', debit: 100000000, credit: 50000000 },
+      // 26 June 2009, as of 12:00 Noon, in Helsinki
+      created_at: '2009-06-26T12:00+03:00',
+      transactions: [
+        {
+          value_date: '2009-06-26',
+          entry_date: null,
+          mark: 'D',
+          funds_code: null,
+          amount: -120000000,
+          transaction_type: 'N',
+          identification_code: 'COL',
+          account_owner_reference: 'ABCD',
+          account_servicer_reference: '12345',
+          supplementary_details: null,
+          information: null,
+        },
+        {
+          value_date: '2009-06-26',
+          entry_date: null,
+          mark: 'C',
+          funds_code: null,
+          amount: 55000000,
+          transaction_type: 'N',
+          identification_code: 'FEX',
+          account_owner_reference: '99485',
+          account_servicer_reference: '678922',
+          supplementary_details: null,
+          information: null,
+        },
+      ],
+      // Total Debits: 9, euro 210,000. Total Credits: 87, euro 385,700.
+      debit_entries: { count: 9, currency: 'EUR', amount: 210000000 },
+      credit_entries: { count: 87, currency: 'EUR', amount: 385700000 },
+      information: null,
+    },
+  ])
+})
+
+it('should parse an interim transaction report in an envelope', () => {
+  // The MT942 example of ING's "Swift MT940 & MT942 reporting formats in InsideBusiness Payments",
+  // with field 13D as its description says ING always writes it
+  let [parsed] = parse(
+    [
+      '{1:F01INGBNL2AAXXX0000000000}{2:I942INGBNL2AXXXXN}{4:',
+      ':20:ING',
+      ':25:NL41INGB0751121886EUR',
+      ':28C:1/1',
+      ':34F:EUR0,00',
+      ':13D:2502101200+0100',
+      ':61:2502100210D96760,11NTRFPREF//50410100036537',
+      '/TRCD/00200/',
+      ':86:/PREF/2502065NL41INGB08186677744022025//REMI/USTD//TOTAAL 21 VZ/',
+      ':61:2502100210C1761,76NTRFEREF//50410800117403',
+      '/TRCD/00100/',
+      ':86:/EREF/250210160028180//CNTP/NL04BNGH0256432194/BNGHNL2G/GEMEENTE',
+      'MAASEIK///REMI/USTD//2000012612-84413/',
+      ':86:/NAME/Demo customer//BIC/INGBNL2A//SUM/1',
+      '/1/96760,11/1761,76/',
+      '-}',
+    ].join('\r\n')
+  )
+
+  expect(parsed).toMatchObject({
+    type: 'report',
+    envelope: { application_header: 'I942INGBNL2AXXXXN' },
+    floor_limits: { currency: 'EUR', debit: 0, credit: 0 },
+    created_at: '2025-02-10T12:00+01:00',
+    transactions: [
+      { mark: 'D', amount: -96760110, supplementary_details: '/TRCD/00200/' },
+      { mark: 'C', amount: 1761760, account_servicer_reference: '50410800117403' },
+    ],
+    debit_entries: null,
+    credit_entries: null,
+    information: '/NAME/Demo customer//BIC/INGBNL2A//SUM/1\n/1/96760,11/1761,76/',
+  })
+})
+
+// MT 942 - 8. Field 61, pages 80 and 81: EC = Expected Credit, ED = Expected Debit. RC is a debit entry and RD a
+// credit entry, so they count in the debit and the credit totals.
+it('should parse the marks of expected entries, and count reversals on the side they book', () => {
+  let [parsed] = parse(
+    report(
+      ':34F:EUR0,',
+      ':13D:2502101200+0100',
+      ':61:250210EC1,NTRFNONREF',
+      ':61:250210ED2,NTRFNONREF',
+      ':61:250210RC4,NTRFNONREF',
+      ':61:250210RD8,NTRFNONREF',
+      ':90D:2EUR6,',
+      ':90C:2EUR9,'
+    )
+  )
+
+  expect(parsed.transactions.map(({ mark, amount }) => [mark, amount])).toEqual([
+    ['EC', 1000],
+    ['ED', -2000],
+    ['RC', -4000],
+    ['RD', 8000],
+  ])
+})
+
+it.each([
+  ['EC', ':61:250101EC1,NTRFNONREF'],
+  ['ED', ':61:250101ED1,NTRFNONREF'],
+])('should throw on the mark %s, of an expected entry, in a statement', (mark, line) => {
+  expect(() => parse(statement([line]))).toThrow(
+    `Expected one of the marks C, D, RC, RD, got "${mark}" on line 5`
+  )
+})
+
+it.each([
+  [
+    'Debit floor limit without a credit floor limit',
+    [':34F:EURD0,'],
+    'Expected a floor limit without a debit/credit mark, got "EURD0," on line 4',
+  ],
+  [
+    'Credit floor limit first',
+    [':34F:EURC0,', ':34F:EURD0,'],
+    'Expected a debit floor limit (D), got "EURC0," on line 4',
+  ],
+  [
+    'Two floor limits without marks',
+    [':34F:EUR0,', ':34F:EUR0,'],
+    'Expected a debit floor limit (D), got "EUR0," on line 4',
+  ],
+  [
+    'Second floor limit for debits',
+    [':34F:EURD0,', ':34F:EURD0,'],
+    'Expected a credit floor limit (C), got "EURD0," on line 5',
+  ],
+  [
+    'Floor limits in another currency',
+    [':34F:EURD0,', ':34F:USDC0,'],
+    'Expected the currency EUR, got USD on line 5',
+  ],
+  ['Floor limit without amount', [':34F:EUR'], 'Expected an amount, got "" on line 4'],
+  [
+    'Missing date/time indication',
+    [':34F:EUR0,', ':61:250101C1,NTRFNONREF'],
+    'Expected a date/time indication (:13D:), got :61: on line 5',
+  ],
+  [
+    'Date/time indication without offset',
+    [':34F:EUR0,', ':13D:2502101200'],
+    'Expected a date, time and offset, got "2502101200" on line 5',
+  ],
+  [
+    'Hour 24',
+    [':34F:EUR0,', ':13D:2502102400+0100'],
+    'Expected a date, time and offset, got "2502102400+0100" on line 5',
+  ],
+  [
+    'Minute 60',
+    [':34F:EUR0,', ':13D:2502101260+0100'],
+    'Expected a date, time and offset, got "2502101260+0100" on line 5',
+  ],
+  // The hour of the offset is in the range of 00 through 13
+  [
+    'Offset of 14 hours',
+    [':34F:EUR0,', ':13D:2502101200+1400'],
+    'Expected a date, time and offset, got "2502101200+1400" on line 5',
+  ],
+  [
+    'Offset without a sign',
+    [':34F:EUR0,', ':13D:2502101200 0100'],
+    'Expected a date, time and offset, got "2502101200 0100" on line 5',
+  ],
+  [
+    'Date that does not exist',
+    [':34F:EUR0,', ':13D:2502301200+0100'],
+    'Expected a date, got "250230" on line 5',
+  ],
+  [
+    'Debit below the floor limit',
+    [':34F:EURD100,', ':34F:EURC10,', ':13D:2502101200+0100', ':61:250210D99,99NTRFNONREF'],
+    'Expected an amount of at least the floor limit of 100000, got 99990 on line 7',
+  ],
+  [
+    'Credit below the floor limit',
+    [':34F:EURD10,', ':34F:EURC100,', ':13D:2502101200+0100', ':61:250210C99,99NTRFNONREF'],
+    'Expected an amount of at least the floor limit of 100000, got 99990 on line 7',
+  ],
+  [
+    'Total in another currency',
+    [':34F:EUR0,', ':13D:2502101200+0100', ':90D:0USD0,'],
+    'Expected the currency EUR, got USD on line 6',
+  ],
+  [
+    'Total without number',
+    [':34F:EUR0,', ':13D:2502101200+0100', ':90C:EUR0,'],
+    'Expected a number and sum of entries, got "EUR0," on line 6',
+  ],
+  [
+    'Balance in a report',
+    [':34F:EUR0,', ':13D:2502101200+0100', ':62F:C250210EUR0,'],
+    'Unexpected field :62F: on line 6',
+  ],
+  [
+    'Statement line after the totals',
+    [':34F:EUR0,', ':13D:2502101200+0100', ':90D:0EUR0,', ':61:250210C1,NTRFNONREF'],
+    'Unexpected field :61: on line 7',
+  ],
+])('should throw on a report with: %s', (_, lines, error) => {
+  expect(() => parse(report(...lines))).toThrow(error)
+})
+
+// The entries below the floor limit aren't in the message, but are in the totals: what isn't in the
+// message is the difference between the totals and the entries that are, each one below the floor
+// limit
+it.each([
+  ['every entry', ['D3,', 'D4,'], '2EUR7,', true],
+  ['fewer entries than in the message', ['D3,', 'D4,'], '1EUR7,', false],
+  ['a smaller sum than the entries in the message', ['D3,', 'D4,'], '2EUR6,99', false],
+  ['a larger sum without more entries', ['D3,', 'D4,'], '2EUR7,01', false],
+  ['entries that are not in the message, below the floor limit', ['D3,'], '3EUR4,998', true],
+  ['entries that are not in the message, at the floor limit', ['D3,'], '3EUR5,', false],
+  ['an entry that is not in the message, of zero', ['D3,'], '2EUR3,', true],
+  ['a reversal of credit, which is a debit entry', ['RC3,'], '1EUR3,', true],
+  ['an expected debit', ['ED3,'], '1EUR3,', true],
+  ['a credit', ['C3,'], '1EUR3,', false],
+])('should check debit totals with %s', (_, entries, total, valid) => {
+  let read = () =>
+    parse(
+      report(
+        ':34F:EURD1,',
+        ':34F:EURC1,',
+        ':13D:2502101200+0100',
+        ...entries.map((entry) => `:61:250210${entry}NTRFNONREF`),
+        `:90D:${total}`
+      )
+    )
+
+  if (valid) {
+    expect(read).not.toThrow()
+  } else {
+    expect(read).toThrow(
+      `Expected the debit entries in the message, and the ones below the floor limit of 1000, to make`
+    )
+  }
+})
+
+it('should check credit totals against the credit floor limit', () => {
+  let read = (total: string) =>
+    parse(
+      report(
+        ':34F:EURD5,',
+        ':34F:EURC1,',
+        ':13D:2502101200+0100',
+        ':61:250210C3,NTRFNONREF',
+        `:90C:${total}`
+      )
+    )
+
+  expect(read('2EUR3,999')[0]).toMatchObject({ credit_entries: { count: 2, amount: 3999 } })
+  expect(() => read('2EUR4,')).toThrow(
+    'Expected the credit entries in the message, and the ones below the floor limit of 1000, to make 2 entries of 4000, got 1 of 3000 in the message on line 8'
+  )
+})
+
+// A floor limit of zero leaves nothing out, so the totals are the entries in the message
+it('should check totals without entries below a floor limit of zero', () => {
+  expect(() =>
+    parse(report(':34F:EUR0,', ':13D:2502101200+0100', ':61:250210D3,NTRFNONREF', ':90D:2EUR3,'))
+  ).toThrow(
+    'Expected the debit entries in the message, and the ones below the floor limit of 0, to make 2 entries of 3000, got 1 of 3000 in the message on line 7'
+  )
+})
+
+it('should throw when the entries of a report add up past the safe integers', () => {
+  let lines = Array.from({ length: 10 }, () => ':61:250101C999999999999,00NTRFNONREF')
+
+  expect(() =>
+    parse(report(':34F:EUR0,', ':13D:2502101200+0100', ...lines, ':90C:10EUR0,'))
+  ).toThrow(
+    'Expected the statement lines to add up to a smaller amount in the message that starts on line 1'
+  )
+})
+
+it('should parse a report without statement lines or totals', () => {
+  let [parsed] = parse(report(':34F:EUR0,', ':13D:2502101200-0330', ':86:NO MOVEMENTS'))
+
+  expect(parsed).toMatchObject({
+    created_at: '2025-02-10T12:00-03:30',
+    transactions: [],
+    debit_entries: null,
+    credit_entries: null,
+    information: 'NO MOVEMENTS',
+  })
+})
+
+it('should parse statements and reports in one file', () => {
+  let file = [statement([]), report(':34F:EUR0,', ':13D:2502101200+0100'), statement([])].join('\n')
+
+  expect(parse(file).map(({ type }) => type)).toEqual(['statement', 'report', 'statement'])
 })

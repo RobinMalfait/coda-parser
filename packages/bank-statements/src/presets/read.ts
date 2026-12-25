@@ -49,6 +49,17 @@ export function update<T extends object, U extends object>(target: T, values: U)
   return Object.assign(target, values) as Omit<T, keyof U> & U
 }
 
+// The MT940 parser also reads MT 942 interim transaction reports. These banks aren't known to export
+// them, so what their presets know about the layout of a statement may not hold for a report.
+export function onlyStatements<M extends { type: 'statement' | 'report' }>(messages: M[]) {
+  return messages.map((message, i) => {
+    if (message.type !== 'statement') {
+      throw new Error(`Expected an MT 940 statement, got an MT 942 report in statement ${i + 1}`)
+    }
+    return message as Extract<M, { type: 'statement' }>
+  })
+}
+
 const ZERO = 0x30
 const NINE = 0x39
 const UPPERCASE_A = 0x41
