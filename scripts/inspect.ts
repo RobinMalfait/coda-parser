@@ -186,7 +186,7 @@ function detect(name: string, text: string): Result {
     throw new Error(
       [
         'Not a format that can be read:',
-        'mt940: no :20: line followed by a :60F: or :60M: line',
+        'mt940: no :20: line followed by a :60F:, :60M: or :34F: line',
         'coda: no header record 0 on the first line',
         'camt: no Document with a BkToCstmrStmt or BkToCstmrAcctRpt element',
         `csv: ${message(error)}`,
@@ -234,7 +234,12 @@ function readMT940(text: string, forced: (typeof MT940_PRESETS)[number] | undefi
     return {
       format: 'mt940',
       preset: null,
-      ...checked(statements, 'likely', ['sniff found MT940, no preset matched its sender']),
+      ...checked(
+        statements,
+        'likely',
+        [`sniff found ${messageTypes(parsed)}, no preset matched its sender`],
+        countsEveryEntry
+      ),
       parsed,
       statements,
     }
@@ -247,11 +252,28 @@ function readMT940(text: string, forced: (typeof MT940_PRESETS)[number] | undefi
     ...checked(
       statements,
       'likely',
-      forced ? ['--preset'] : [`sniff found MT940, sent by ${preset.bank.name}`]
+      forced ? ['--preset'] : [`sniff found MT940, sent by ${preset.bank.name}`],
+      countsEveryEntry
     ),
     parsed,
     statements,
   }
+}
+
+// MT940, MT942, or both when a file has statements and interim transaction reports
+function messageTypes(messages: mt940.Message[]) {
+  let types = new Set(messages.map(({ type }) => (type === 'statement' ? 'MT940' : 'MT942')))
+  return [...types].sort().join(' and ')
+}
+
+// An MT 942 has no balances to check. The parser checked its :90D: and :90C: totals against its
+// entries and floor limits, so when the totals count as many entries as the message has, every entry
+// is in it.
+function countsEveryEntry({ source }: Statement) {
+  let message = source as mt940.Message
+  if (message.type !== 'report') return false
+  let { debit_entries: debits, credit_entries: credits, transactions } = message
+  return debits !== null && credits !== null && debits.count + credits.count === transactions.length
 }
 
 function readCsv(name: string, text: string, forced: Preset | undefined): Result {
@@ -350,22 +372,30 @@ function statementsOrError(map: () => Statement[]) {
   }
 }
 
-// `verified` when every statement has both balances and its transactions add up to them. The
-// parsers already throw on a file that doesn't add up, except where they can't check it, such as a
-// CAMT statement of several pages or in several currencies.
+// `verified` when every statement has both balances and its transactions add up to them, or has no
+// balances but totals that count every entry, as an MT 942 can. The parsers already throw on a file
+// that doesn't add up, except where they can't check it, such as a CAMT statement of several pages or
+// in several currencies.
 function checked(
   statements: Statement[],
   otherwise: Result['confidence'],
-  reasons: string[]
+  reasons: string[],
+  countsEveryEntry: (statement: Statement) => boolean = () => false
 ): Pick<Result, 'confidence' | 'reasons' | 'problems'> {
   let problems: string[] = []
   let complete = statements.length > 0
+  let checks = new Set<string>()
   for (let [i, statement] of statements.entries()) {
     let { opening_balance: opening, closing_balance: closing } = statement
     if (opening === null || closing === null) {
-      complete = false
+      if (countsEveryEntry(statement)) {
+        checks.add('the :90D: and :90C: totals count every entry')
+      } else {
+        complete = false
+      }
       continue
     }
+    checks.add('the balances add up')
 
     // Amounts in different currencies can't be added up
     let currencies = new Set([
@@ -395,7 +425,7 @@ function checked(
   if (!complete) {
     return { confidence: otherwise, reasons: [...reasons, 'no balances to check'], problems }
   }
-  return { confidence: 'verified', reasons: [...reasons, 'the balances add up'], problems }
+  return { confidence: 'verified', reasons: [...reasons, ...checks], problems }
 }
 
 function message(error: unknown) {
@@ -525,7 +555,8 @@ function summaryNodes({
   ]
 }
 
-// The parser's own result, whatever its shape. Numbers in fields named like amounts are thousandths.
+// The parser's own result, whatever its shape. Numbers in fields named like amounts are thousandths,
+// like MT942's floor limits for debits and credits.
 function valueNodes(value: unknown): Node[] {
   if (Array.isArray(value)) {
     return value.map((item, i) => fieldNode(`${i + 1}`, item)).filter((node) => node !== null)
@@ -557,7 +588,7 @@ function fieldNode(key: string, value: unknown): Node | null {
 
 function isAmountField(key: string) {
   return (
-    ['amount', 'balance', 'sum', 'total'].includes(key) ||
+    ['amount', 'balance', 'sum', 'total', 'debit', 'credit'].includes(key) ||
     key.endsWith('_amount') ||
     key.endsWith('_balance')
   )

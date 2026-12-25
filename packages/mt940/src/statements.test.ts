@@ -98,6 +98,59 @@ describe('toStatements', () => {
     ])
   })
 
+  it('should map a report without balances, and leave out its expected entries', () => {
+    let parsed = parse(
+      [
+        ':20:REFERENCE',
+        ':25:NL41INGB0751121886EUR',
+        ':28C:3/1',
+        ':34F:EUR0,',
+        ':13D:2502101200+0100',
+        ':61:2502100210D99,NCHGNONREF',
+        ':61:250211EC1799,55NTRFEREF//ABCDE99999',
+        '-',
+      ].join('\n')
+    )
+
+    expect(toStatements(parsed)).toEqual([
+      {
+        account: {
+          number: 'NL41INGB0751121886EUR',
+          iban: 'NL41INGB0751121886',
+          bic: null,
+          currency: 'EUR',
+        },
+        sequence: '3/1',
+        created_at: '2025-02-10',
+        opening_balance: null,
+        closing_balance: null,
+        transactions: [
+          {
+            amount: -99000,
+            currency: 'EUR',
+            status: 'booked',
+            booking_date: '2025-02-10',
+            value_date: '2025-02-10',
+            bank_reference: null,
+            end_to_end_id: null,
+            mandate_id: null,
+            creditor_id: null,
+            code: { iso: null, proprietary: { issuer: 'SWIFT', code: 'NCHG' } },
+            purpose: null,
+            category_purpose: null,
+            return: null,
+            instructed_amount: null,
+            counterparty: { name: null, account: null, address: null, ultimate: null },
+            communication: null,
+            details: [],
+            source: parsed[0].transactions[0],
+          },
+        ],
+        source: parsed[0],
+      },
+    ])
+  })
+
   it('should keep the statement number without a sequence number', () => {
     let [{ sequence }] = toStatements(parse(statement('NL41INGB0751121886')))
 
@@ -130,6 +183,10 @@ describe('sniff', () => {
     ['a file that ends after the opening balance', ':20:REFERENCE\n:60F:C250210EUR0,'],
     ['an intermediate opening balance', statement('NL41INGB0751121886').replace(':60F:', ':60M:')],
     ['a file with a byte order mark', `\ufeff${statement('NL41INGB0751121886')}`],
+    [
+      'an interim transaction report',
+      ':20:REFERENCE\n:25:NL41INGB0751121886\n:28C:1\n:34F:EUR0,\n:13D:2502101200+0100\n-',
+    ],
   ])('should recognize %s', (_, file) => {
     expect(sniff(file)).toBe(true)
   })
@@ -146,6 +203,7 @@ describe('sniff', () => {
     ['a CSV file', 'Datum;Bedrag;Omschrijving\n10/02/2025;-12,50;:20: and :60F:'],
     ['a message without opening balance', ':20:REFERENCE\n:25:NL41INGB0751121886\n:28C:1\n-'],
     ['an opening balance before the reference', ':60F:C250210EUR0,\n:20:REFERENCE'],
+    ['a floor limit before the reference', ':34F:EUR0,\n:20:REFERENCE'],
     ['tags that are not at the start of a line', ' :20:REFERENCE\n :60F:C250210EUR0,'],
     ['an empty file', ''],
   ])('should not recognize %s', (_, file) => {

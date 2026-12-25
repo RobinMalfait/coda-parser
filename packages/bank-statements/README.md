@@ -25,7 +25,7 @@ let { transactions } = parse(bytes, presets.be.kbc.csv.options)
 | `intl/revolut/mt940`        | unverified                                      |
 | `intl/wise/mt940`           | unverified                                      |
 
-The CSV presets are data, exported as `presets.be`. The MT940 presets are a `parse` and a `toStatements` around those of `@robinmalfait/mt940-parser`, for how each bank's export differs from the specification and lays out `:86:`. They aren't exported from the package yet, only imported from their files by `pnpm inspect`.
+The CSV presets are data, exported as `presets.be`. The MT940 presets are a `parse` and a `toStatements` around those of `@robinmalfait/mt940-parser`, for how each bank's export differs from the specification and lays out `:86:`. They throw on an MT942 report, which none of these banks is known to export. They aren't exported from the package yet, only imported from their files by `pnpm inspect`.
 
 Each preset's README says where its columns come from and what's still open. A real export, with
 its names, account numbers and communications replaced, is what turns a preset into a verified one.

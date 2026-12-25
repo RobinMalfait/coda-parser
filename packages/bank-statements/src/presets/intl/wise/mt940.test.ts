@@ -65,6 +65,14 @@ describe('Wise MT940 (unverified)', () => {
     }
   )
 
+  it('should throw on an MT942 report, which Wise is not known to export', () => {
+    let report = file.replace(':60F:C260331JPY0,', ':34F:JPY0,\r\n:13D:2606301200+0100')
+
+    expect(() => parse(report.replace(':62F:C260630JPY317429,\r\n', ''))).toThrow(
+      'Expected an MT 940 statement, got an MT 942 report in statement 1'
+    )
+  })
+
   it('should throw on information that is not an exchange rate', () => {
     expect(() => parse(file.replace('/EXCH/43,5034/', 'Top-up'))).toThrow(
       'Expected /EXCH/…/, got "Top-up" in transaction 2 of statement 1'

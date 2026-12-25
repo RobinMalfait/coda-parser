@@ -1,6 +1,7 @@
 // Specification, see the README for links:
 // - Category 9 - Cash Management and Customer Status, Standards MT November 2024, Message Reference
-//   Guide: MT 940 Customer Statement Message, pages 45 to 58. Each field below cites its section.
+//   Guide: MT 940 Customer Statement Message, pages 45 to 58, and MT 942 Interim Transaction Report,
+//   pages 74 to 89. Each field below cites its section.
 // - Standards MT November 2025, General Information: 6.2 Field Structure, page 42.
 // - ING Format Description Structured MT940 & MT942 (Version 4), v6.0: Message Header and Footer,
 //   page 12, for the blocks around the message, which the Message Reference Guide doesn't describe.
@@ -9,12 +10,14 @@ import { isoDate, quote } from '@robinmalfait/bank-statement-core'
 
 export { sniff, toStatements } from './statements.ts'
 
-export type Statement = ReturnType<typeof parseMessage>
-export type Transaction = Statement['transactions'][number]
+export type Message = ReturnType<typeof parseMessage>
+export type Statement = Extract<Message, { type: 'statement' }>
+export type InterimReport = Extract<Message, { type: 'report' }>
+export type Transaction = Message['transactions'][number]
 export type Balance = ReturnType<typeof parseBalance>
 
 type Field = { tag: string; lines: string[]; lineNumber: number }
-type Message = {
+type RawMessage = {
   envelope: {
     // Block 1, e.g. `F01KNABNL2HAXXX0000000000`
     basic_header: string | null
@@ -29,8 +32,8 @@ type Message = {
   lineNumber: number
 }
 
-// A file contains one or more messages. Each message is one statement, or one page of a statement
-// that is sent in multiple messages (see field 28C).
+// A file contains one or more messages. Each message is an MT 940 statement or an MT 942 interim
+// transaction report, or one page of one that is sent in multiple messages (see field 28C).
 export function parse(mt940: string) {
   // Tools that save the file as UTF-8 can put a byte order mark in front of it
   let input = mt940.charCodeAt(0) === BYTE_ORDER_MARK ? mt940.slice(1) : mt940
@@ -47,9 +50,9 @@ export function parse(mt940: string) {
 // …
 // -}{5:{CHK:9D8A5B7E2C41}}
 function splitMessages(mt940: string) {
-  let messages: Message[] = []
-  let current: Message | null = null
-  let header: Partial<NonNullable<Message['envelope']>> | null = null
+  let messages: RawMessage[] = []
+  let current: RawMessage | null = null
+  let header: Partial<NonNullable<RawMessage['envelope']>> | null = null
   let emptyLine: number | null = null
 
   for (let [i, untrimmed] of mt940.split('\n').entries()) {
@@ -239,7 +242,7 @@ function parseBlocks(line: string, lineNumber: number) {
   return blocks
 }
 
-function parseMessage({ fields, envelope, lineNumber }: Message) {
+function parseMessage({ fields, envelope, lineNumber }: RawMessage) {
   let position = 0
 
   function take(...tags: string[]) {
@@ -261,6 +264,10 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
         : `Expected ${name} (${expected}), got :${actual.tag}: on line ${actual.lineNumber}`
     )
   }
+
+  // The fields 20, 21, 25a and 28C are the same in an MT 940 and an MT 942, and so are the fields 61
+  // and 86 that follow them. The pages below are those of the MT 940, the MT 942 has the same text
+  // on pages 76 to 77 and 79 to 86.
 
   // MT 940 - 1. Field 20: Transaction Reference Number (16x), page 46
   //
@@ -287,11 +294,63 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
     parseStatementNumber
   )
 
+  // MT 940 - 6. Field 61: Statement Line, page 49, each one optionally followed by
+  // MT 940 - 7. Field 86: Information to Account Owner (6*65x), page 54
+  function statementLines<Mark extends string>(marks: readonly Mark[], currency: string) {
+    let transactions = []
+    let lineNumbers = []
+    for (let field = take('61'); field !== null; field = take('61')) {
+      let line = read(field, (lines) => parseStatementLine(lines, marks))
+
+      // The funds code is the 3rd character of the currency code
+      if (line.funds_code !== null && line.funds_code !== currency[2]) {
+        throw new Error(
+          `Expected the funds code ${currency[2]} of ${currency}, got ${line.funds_code} on line ${field.lineNumber}`
+        )
+      }
+
+      let information = take('86')
+      transactions.push(
+        Object.assign(line, {
+          information: information && read(information, (lines) => text(lines, 6)),
+        })
+      )
+      lineNumbers.push(field.lineNumber)
+    }
+    return { transactions, lineNumbers }
+  }
+
+  // MT 940 - 11. Field 86: Information to Account Owner (6*65x), about the statement as a whole,
+  // page 57, and MT 942 - 12. Field 86, about the message as a whole, page 86. Nothing follows it.
+  function end() {
+    let field = take('86')
+    let information = field && read(field, (lines) => text(lines, 6))
+
+    let unexpected = fields[position]
+    if (unexpected !== undefined) {
+      throw new Error(`Unexpected field :${unexpected.tag}: on line ${unexpected.lineNumber}`)
+    }
+    return information
+  }
+
+  let header = {
+    envelope,
+    transaction_reference: transactionReference,
+    related_reference: relatedReference,
+    account,
+    statement_number,
+    sequence_number,
+  }
+
+  // An MT 940 continues with its opening balance, an MT 942 with its floor limit
+  let next = expect('an opening balance or a floor limit', '60F', '60M', '34F')
+  if (next.tag === '34F') return { type: 'report' as const, ...header, ...parseReport(next) }
+
   // MT 940 - 5. Field 60a: Opening Balance, page 48
   //
   // F = first opening balance
   // M = intermediate opening balance, for each following message of the same statement
-  let opening = expect('an opening balance', '60F', '60M')
+  let opening = next
   let openingBalance = Object.assign(read(opening, parseBalance), {
     intermediate: opening.tag === '60M',
   })
@@ -309,26 +368,7 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
     return balance
   }
 
-  // MT 940 - 6. Field 61: Statement Line, page 49, each one optionally followed by
-  // MT 940 - 7. Field 86: Information to Account Owner (6*65x), page 54
-  let transactions = []
-  for (let field = take('61'); field !== null; field = take('61')) {
-    let line = read(field, parseStatementLine)
-
-    // The funds code is the 3rd character of the currency code
-    if (line.funds_code !== null && line.funds_code !== currency[2]) {
-      throw new Error(
-        `Expected the funds code ${currency[2]} of ${currency}, got ${line.funds_code} on line ${field.lineNumber}`
-      )
-    }
-
-    let information = take('86')
-    transactions.push(
-      Object.assign(line, {
-        information: information && read(information, (lines) => text(lines, 6)),
-      })
-    )
-  }
+  let { transactions } = statementLines(STATEMENT_MARKS, currency)
 
   // MT 940 - 8. Field 62a: Closing Balance (Booked Funds), page 55
   //
@@ -347,15 +387,7 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
     forwardAvailableBalances.push(balance(field))
   }
 
-  // MT 940 - 11. Field 86: Information to Account Owner (6*65x), about the statement as a whole,
-  // page 57
-  let statementInformation = take('86')
-  let information = statementInformation && read(statementInformation, (lines) => text(lines, 6))
-
-  let unexpected = fields[position]
-  if (unexpected !== undefined) {
-    throw new Error(`Unexpected field :${unexpected.tag}: on line ${unexpected.lineNumber}`)
-  }
+  let information = end()
 
   // The opening balance and the statement lines have to add up to the closing balance. A total past
   // the safe integers would be rounded, and could then match a closing balance that's wrong.
@@ -375,12 +407,8 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
   }
 
   return {
-    envelope,
-    transaction_reference: transactionReference,
-    related_reference: relatedReference,
-    account,
-    statement_number,
-    sequence_number,
+    type: 'statement' as const,
+    ...header,
     opening_balance: openingBalance,
     transactions,
     closing_balance: closingBalance,
@@ -388,6 +416,145 @@ function parseMessage({ fields, envelope, lineNumber }: Message) {
     forward_available_balances: forwardAvailableBalances,
     information,
   }
+
+  // MT 942 Interim Transaction Report, from field 34F on
+  function parseReport(first: Field) {
+    // MT 942 - 5. Field 34F: Debit/(Debit and Credit) Floor Limit Indicator (3!a[1!a]15d), page 77
+    // MT 942 - 6. Field 34F: Credit Floor Limit Indicator (3!a[1!a]15d), optional, page 78
+    //
+    // This field specifies the minimum value (transaction amount) reported in the message. When
+    // field 34F Credit Floor Limit Indicator is absent, the floor limit applies to both debit and
+    // credit amounts.
+    //
+    // C2: When only one field 34F is present, the second subfield must not be used. When both fields
+    // 34F are present, subfield 2 of the first 34F must contain the value 'D', and subfield 2 of the
+    // second 34F must contain the value 'C'.
+    let debit = read(first, parseFloorLimit)
+    let second = take('34F')
+    let credit = second && read(second, parseFloorLimit)
+    if (credit === null ? debit.mark !== null : debit.mark !== 'D') {
+      throw new Error(
+        credit === null
+          ? `Expected a floor limit without a debit/credit mark, got ${quote(first.lines[0])} on line ${first.lineNumber}`
+          : `Expected a debit floor limit (D), got ${quote(first.lines[0])} on line ${first.lineNumber}`
+      )
+    }
+    if (second !== null && credit!.mark !== 'C') {
+      throw new Error(
+        `Expected a credit floor limit (C), got ${quote(second.lines[0])} on line ${second.lineNumber}`
+      )
+    }
+
+    // C1: The first two characters of the three character currency code in fields 34F, 90D, and 90C
+    // must be the same. The totals can only be compared in the same currency.
+    let { currency } = debit
+    function sameCurrency(field: Field, value: { currency: string }) {
+      if (value.currency !== currency) {
+        throw new Error(
+          `Expected the currency ${currency}, got ${value.currency} on line ${field.lineNumber}`
+        )
+      }
+    }
+    if (second !== null) sameCurrency(second, credit!)
+
+    let floorLimits = {
+      currency,
+      /** Whole number in thousandths, without a sign */
+      debit: debit.amount,
+      /** Whole number in thousandths, without a sign */
+      credit: (credit ?? debit).amount,
+    }
+
+    // MT 942 - 7. Field 13D: Date/Time Indication (6!n4!n1!x4!n), page 79
+    let createdAt = read(expect('a date/time indication', '13D'), parseDateTime)
+
+    // MT 942 - 8. Field 61: Statement Line, page 79, and MT 942 - 9. Field 86, page 85
+    let { transactions, lineNumbers } = statementLines(REPORT_MARKS, currency)
+    for (let [i, { mark, amount }] of transactions.entries()) {
+      let limit = isDebitEntry(mark) ? floorLimits.debit : floorLimits.credit
+      if (Math.abs(amount) < limit) {
+        throw new Error(
+          `Expected an amount of at least the floor limit of ${limit}, got ${Math.abs(amount)} on line ${lineNumbers[i]}`
+        )
+      }
+    }
+
+    // MT 942 - 10. Field 90D: Number and Sum of Entries (5n3!a15d), optional, page 85
+    //
+    // This field indicates the total number and amount of debit entries.
+    let debitField = take('90D')
+    let debitEntries = debitField && read(debitField, parseEntries)
+    if (debitField !== null) sameCurrency(debitField, debitEntries!)
+
+    // MT 942 - 11. Field 90C: Number and Sum of Entries (5n3!a15d), optional, page 86
+    //
+    // This field indicates the total number and amount of credit entries.
+    let creditField = take('90C')
+    let creditEntries = creditField && read(creditField, parseEntries)
+    if (creditField !== null) sameCurrency(creditField, creditEntries!)
+
+    let information = end()
+
+    // The entries below the floor limit aren't in the message, but they are in its totals, as in
+    // the example of the specification on page 87: 9 debits of 210 000 in total, of which only the
+    // one of 120 000 is above the floor limit of 100 000. So the entries in the message are part of
+    // the totals, and the ones that aren't add up to less than the floor limit each.
+    for (let [field, entries, limit, debits] of [
+      [debitField, debitEntries, floorLimits.debit, true],
+      [creditField, creditEntries, floorLimits.credit, false],
+    ] as const) {
+      if (field === null) continue
+
+      let count = 0
+      let sum = 0
+      for (let { mark, amount } of transactions) {
+        if (isDebitEntry(mark) !== debits) continue
+        count += 1
+        sum += Math.abs(amount)
+        if (!Number.isSafeInteger(sum)) {
+          throw new Error(
+            `Expected the statement lines to add up to a smaller amount in the message that starts on line ${lineNumber}`
+          )
+        }
+      }
+
+      let missing = entries!.count - count
+      let rest = entries!.amount - sum
+      if (missing < 0 || rest < 0 || (missing === 0 ? rest !== 0 : rest >= missing * limit)) {
+        throw new Error(
+          `Expected the ${debits ? 'debit' : 'credit'} entries in the message, and the ones below the floor limit of ${limit}, to make ${entries!.count} entries of ${entries!.amount}, got ${count} of ${sum} in the message on line ${field.lineNumber}`
+        )
+      }
+    }
+
+    return {
+      floor_limits: floorLimits,
+      // When the report was created, e.g. `'2009-06-26T12:00+03:00'`
+      created_at: createdAt,
+      transactions,
+      debit_entries: debitEntries,
+      credit_entries: creditEntries,
+      information,
+    }
+  }
+}
+
+// MT 940 - 6. Field 61, Debit/Credit Mark, page 50
+//
+// C  = Credit
+// D  = Debit
+// RC = Reversal of Credit (debit entry)
+// RD = Reversal of Debit (credit entry)
+const STATEMENT_MARKS = ['C', 'D', 'RC', 'RD'] as const
+
+// MT 942 - 8. Field 61, Debit/Credit Mark, pages 80 and 81, also has
+//
+// EC = Expected Credit
+// ED = Expected Debit
+const REPORT_MARKS = ['C', 'D', 'EC', 'ED', 'RC', 'RD'] as const
+
+function isDebitEntry(mark: string) {
+  return mark === 'D' || mark === 'RC' || mark === 'ED'
 }
 
 // Adds the line number to errors about the content of a field
@@ -496,7 +663,7 @@ function parseBalance(lines: string[]) {
 // (Value Date)(Entry Date)(Debit/Credit Mark)(Funds Code)(Amount)(Transaction Type)(Identification
 // Code)(Reference for the Account Owner)(Reference of the Account Servicing Institution)
 // (Supplementary Details)
-function parseStatementLine(lines: string[]) {
+function parseStatementLine<Mark extends string>(lines: string[], marks: readonly Mark[]) {
   if (lines.length > 2) {
     throw new Error(`Expected at most 2 lines, got ${lines.length}`)
   }
@@ -505,7 +672,7 @@ function parseStatementLine(lines: string[]) {
   let cursor = new Cursor(line)
   let valueDate = cursor.take(6, 6, isDigit)
   let entryDate = isDigit(cursor.peek()) ? cursor.take(4, 4, isDigit) : undefined
-  let reversal = cursor.skip(UPPERCASE_R)
+  let prefix = cursor.take(0, 1, (code) => code === UPPERCASE_R || code === UPPERCASE_E)
   let debitOrCredit = cursor.take(1, 1, isDebitOrCredit)
   let fundsCode = cursor.take(0, 1, isUppercase)
   let amount = cursor.take(1, Infinity, isAmount)
@@ -527,7 +694,10 @@ function parseStatementLine(lines: string[]) {
     throw new Error(`Expected the message type of a SWIFT transfer, got ${quote(type + code)}`)
   }
 
-  let mark = (reversal ? 'R' : '') + debitOrCredit
+  let mark = prefix + debitOrCredit
+  if (!marks.includes(mark as Mark)) {
+    throw new Error(`Expected one of the marks ${marks.join(', ')}, got ${quote(mark)}`)
+  }
   let references = cursor.rest()
   let separator = references.indexOf('//')
   let ownerReference = separator === -1 ? references : references.slice(0, separator)
@@ -542,17 +712,14 @@ function parseStatementLine(lines: string[]) {
     // The date on which the transaction is booked to the account (MMDD)
     entry_date: entryDate === undefined ? null : parseEntryDate(entryDate, value_date),
 
-    // C  = Credit
-    // D  = Debit
-    // RC = Reversal of Credit (debit entry)
-    // RD = Reversal of Debit (credit entry)
-    mark: mark as 'C' | 'D' | 'RC' | 'RD',
+    // See STATEMENT_MARKS and REPORT_MARKS
+    mark: mark as Mark,
 
     // The 3rd character of the currency code, if needed
     funds_code: fundsCode || null,
 
     /** Whole number in thousandths, negative for a debit entry, e.g.: `-9680` is -9.680 */
-    amount: mark === 'D' || mark === 'RC' ? 0 - parseAmount(amount) : parseAmount(amount),
+    amount: isDebitEntry(mark) ? 0 - parseAmount(amount) : parseAmount(amount),
 
     // S = SWIFT transfer: the Identification Code is the message type of the SWIFT message that
     //     resulted in this entry
@@ -570,6 +737,66 @@ function parseStatementLine(lines: string[]) {
 
     // Additional information on the entry, on the next line
     supplementary_details: supplementaryDetails && text([supplementaryDetails]),
+  }
+}
+
+// MT 942 - 5. Field 34F: 3!a[1!a]15d (Currency)(D/C Mark)(Amount)
+function parseFloorLimit(lines: string[]) {
+  let value = text(lines)
+  let cursor = new Cursor(value)
+  let currency = cursor.take(3, 3, isUppercase)
+  let mark = cursor.take(0, 1, isDebitOrCredit)
+  if (currency === null || mark === null) {
+    throw new Error(`Expected a floor limit, got ${quote(value)}`)
+  }
+  return { currency, mark: (mark || null) as 'D' | 'C' | null, amount: parseAmount(cursor.rest()) }
+}
+
+// MT 942 - 7. Field 13D: 6!n4!n1!x4!n (Date)(Time)(Sign)(Offset)
+//
+// Date must be a valid date expressed as YYMMDD. Time must be a valid time expressed as HHMM. Sign
+// is + or -. Time offset is expressed as 'HHMM', where the hour component must be in the range of 00
+// through 13, and the minute component must be in the range of 00 through 59.
+//
+// It's kept with its offset, as an ISO 8601 date and time: `0906261200+0300` is
+// `2009-06-26T12:00+03:00`.
+function parseDateTime(lines: string[]) {
+  let value = text(lines)
+  let cursor = new Cursor(value)
+  let date = cursor.take(6, 6, isDigit)
+  let time = cursor.take(4, 4, isDigit)
+  let sign = cursor.take(1, 1, (code) => code === PLUS || code === HYPHEN)
+  let offset = cursor.take(4, 4, isDigit)
+  if (
+    date === null ||
+    time === null ||
+    sign === null ||
+    offset === null ||
+    !cursor.done ||
+    time.slice(0, 2) > '23' ||
+    time.slice(2) > '59' ||
+    offset.slice(0, 2) > '13' ||
+    offset.slice(2) > '59'
+  ) {
+    throw new Error(`Expected a date, time and offset, got ${quote(value)}`)
+  }
+  return `${parseDate(date)}T${time.slice(0, 2)}:${time.slice(2)}${sign}${offset.slice(0, 2)}:${offset.slice(2)}`
+}
+
+// MT 942 - 10. Field 90D and 11. Field 90C: 5n3!a15d (Number)(Currency)(Amount)
+function parseEntries(lines: string[]) {
+  let value = text(lines)
+  let cursor = new Cursor(value)
+  let count = cursor.take(1, 5, isDigit)
+  let currency = cursor.take(3, 3, isUppercase)
+  if (count === null || currency === null) {
+    throw new Error(`Expected a number and sum of entries, got ${quote(value)}`)
+  }
+  return {
+    count: Number(count),
+    currency,
+    /** Whole number in thousandths, without a sign */
+    amount: parseAmount(cursor.rest()),
   }
 }
 
@@ -742,6 +969,7 @@ function isTransactionType(code: number) {
 }
 
 const BYTE_ORDER_MARK = 0xfeff
+const PLUS = 0x2b
 const HYPHEN = 0x2d
 const COMMA = 0x2c
 const SLASH = 0x2f
@@ -755,6 +983,7 @@ const NINE = 0x39
 const UPPERCASE_A = 0x41
 const UPPERCASE_C = 0x43
 const UPPERCASE_D = 0x44
+const UPPERCASE_E = 0x45
 const UPPERCASE_F = 0x46
 const UPPERCASE_N = 0x4e
 const UPPERCASE_R = 0x52

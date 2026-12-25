@@ -6,7 +6,14 @@ import {
   type Account,
 } from '@robinmalfait/bank-statement-core'
 import { parse as parseMT940, toStatements as toMT940Statements } from '@robinmalfait/mt940-parser'
-import { consistsOf, isAlphanumeric, isCurrency, splitDecimal, update } from '../../read.ts'
+import {
+  consistsOf,
+  isAlphanumeric,
+  isCurrency,
+  splitDecimal,
+  update,
+  onlyStatements,
+} from '../../read.ts'
 
 export const bank = { name: 'bunq', bic: ['BUNQNL2A'] }
 
@@ -40,7 +47,7 @@ export function parse(contents: string) {
   }
 
   // The statements are new objects that `parseMT940` just created, so they can be updated in place
-  return parseMT940(lines.join('\n')).map((statement, i) => {
+  return onlyStatements(parseMT940(lines.join('\n'))).map((statement, i) => {
     let where = `statement ${i + 1}`
 
     // The IBAN, followed by a space and the currency, e.g. `NL86BUNQ2000000001 EUR`
